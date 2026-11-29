@@ -109,7 +109,7 @@ class Tests_Comment_SeparateComments extends WP_UnitTestCase {
 	/**
 	 * A registered comment type marked as a ping is grouped into 'pings'.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 */
 	public function test_registered_ping_type_is_grouped_into_pings_bucket(): void {
 		register_comment_type( 'webmention', array( 'is_ping' => true ) );
@@ -125,7 +125,7 @@ class Tests_Comment_SeparateComments extends WP_UnitTestCase {
 	/**
 	 * A registered comment type that is not a ping stays out of the 'pings' bucket.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 */
 	public function test_non_ping_type_is_not_grouped_into_pings_bucket(): void {
 		register_comment_type( 'review' );

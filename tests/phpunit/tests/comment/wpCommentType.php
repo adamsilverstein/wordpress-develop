@@ -27,7 +27,7 @@ class Tests_Comment_WpCommentType extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @ticket 35214
+	 * @ticket 66733
 	 *
 	 * @covers ::set_props
 	 */

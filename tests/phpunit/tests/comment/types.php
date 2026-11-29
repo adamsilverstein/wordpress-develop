@@ -131,7 +131,7 @@ class Tests_Comment_Types extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @ticket 35214
+	 * @ticket 66733
 	 *
 	 * @covers ::create_initial_comment_types
 	 */
@@ -141,7 +141,7 @@ class Tests_Comment_Types extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @ticket 35214
+	 * @ticket 66733
 	 *
 	 * @covers ::create_initial_comment_types
 	 */

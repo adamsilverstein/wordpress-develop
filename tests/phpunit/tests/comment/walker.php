@@ -218,7 +218,7 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 	 * A registered ping type renders with the compact ping markup when short_ping is on:
 	 * a label, the author link, and no comment body.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 */
 	public function test_registered_ping_type_renders_as_ping(): void {
 		register_comment_type(
@@ -252,7 +252,7 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 	 * The user-visible end of the grouping change: a theme listing 'pings' gets the
 	 * registered ping type alongside the built-ins, and nothing else.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 */
 	public function test_wp_list_comments_type_pings_lists_registered_ping_types(): void {
 		register_comment_type( 'webmention', array( 'is_ping' => true ) );
@@ -283,7 +283,7 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 	 * The compact ping markup labels a registered type with its own singular name. The
 	 * built-in "Pingback:" would be plainly wrong for anything else.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 */
 	public function test_registered_ping_type_renders_with_its_own_label(): void {
 		register_comment_type(
@@ -316,7 +316,7 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 	 * which is even more wrong for a ping than 'Pingback:'. The compact markup falls back
 	 * to 'Pingback:' rather than labeling a ping 'Comment:'.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 */
 	public function test_ping_type_without_labels_falls_back_to_pingback_label(): void {
 		register_comment_type( 'webmention', array( 'is_ping' => true ) );
@@ -344,7 +344,7 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 	 * Guards the refactor from hard-coded `pingback`/`trackback` string checks to
 	 * the `is_ping` flag: built-in ping rendering must remain unchanged.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 */
 	public function test_built_in_pingback_still_renders_as_ping(): void {
 		$comment_id = self::factory()->comment->create(
@@ -368,7 +368,7 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 	/**
 	 * A ping type renders its full markup (not the compact ping) when short_ping is off.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 */
 	public function test_ping_type_renders_full_markup_when_short_ping_disabled(): void {
 		register_comment_type( 'webmention', array( 'is_ping' => true ) );
@@ -394,7 +394,7 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 	/**
 	 * A non-ping type is never rendered as a ping, even with short_ping enabled.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 */
 	public function test_non_ping_type_is_not_rendered_as_ping_with_short_ping(): void {
 		register_comment_type( 'review' );
@@ -423,7 +423,7 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 	 * This pins the precedence chain: explicit wp_list_comments() 'callback',
 	 * then 'render_callback', then is_ping short-ping markup, then default markup.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 */
 	public function test_render_callback_takes_precedence_over_short_ping_markup(): void {
 		register_comment_type(

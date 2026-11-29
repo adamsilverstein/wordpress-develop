@@ -346,7 +346,7 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	 * A 'pings' query returns every registered ping type, matching what
 	 * separate_comments() groups under the same name.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 *
 	 * @covers WP_Comment_Query::query
 	 */
@@ -389,7 +389,7 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	/**
 	 * Excluding 'pings' excludes every registered ping type.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 *
 	 * @covers WP_Comment_Query::query
 	 */
@@ -436,7 +436,7 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	 * registering a ping type would keep serving results cached before it existed, since
 	 * the comment last_changed salt only moves when a comment does.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 *
 	 * @covers WP_Comment_Query::get_comments
 	 */
@@ -477,7 +477,7 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	 * serving that parent's children from the stale child ID cache even though the
 	 * top-level results update.
 	 *
-	 * @ticket 35214
+	 * @ticket 66733
 	 *
 	 * @covers WP_Comment_Query::fill_descendants
 	 */
