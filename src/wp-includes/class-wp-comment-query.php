@@ -833,6 +833,9 @@ class WP_Comment_Query {
 			if ( ! empty( $comment_types[ $operator ] ) ) {
 				$types_sql = implode( ', ', $comment_types[ $operator ] );
 				$this->sql_clauses['where'][ 'comment_type__' . strtolower( str_replace( ' ', '_', $operator ) ) ] = "comment_type $operator ($types_sql)";
+			} elseif ( 'IN' === $operator && in_array( 'pings', $_raw_types, true ) ) {
+				// With no ping type registered, 'pings' matches no comments.
+				$this->sql_clauses['where']['comment_type__in'] = '1=0';
 			}
 		}
 
@@ -1061,11 +1064,6 @@ class WP_Comment_Query {
 		if ( null === $this->ping_comment_types ) {
 			/** @var string[] $ping_types */
 			$ping_types = get_comment_types( array( 'is_ping' => true ), 'names' );
-
-			// Queries can run before create_initial_comment_types() registers the built-ins.
-			if ( ! $ping_types ) {
-				$ping_types = array( 'pingback', 'trackback' );
-			}
 
 			$this->ping_comment_types = array_values( $ping_types );
 		}

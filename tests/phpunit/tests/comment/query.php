@@ -432,6 +432,101 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The registry is the only source of ping types, so 'pings' agrees with
+	 * separate_comments() when the built-in types are filtered out of the group.
+	 *
+	 * @ticket 66733
+	 *
+	 * @covers WP_Comment_Query::query
+	 * @covers ::separate_comments
+	 */
+	public function test_query_type_pings_matches_nothing_without_registered_ping_types(): void {
+		$this->unregister_built_in_ping_types();
+
+		self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_approved' => '1',
+			)
+		);
+		self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_approved' => '1',
+				'comment_type'     => 'pingback',
+			)
+		);
+
+		$q     = new WP_Comment_Query();
+		$found = $q->query(
+			array(
+				'type'   => 'pings',
+				'fields' => 'ids',
+			)
+		);
+
+		$comments = get_comments( array( 'post_id' => self::$post_id ) );
+		$this->assertIsArray( $comments );
+		$separated = separate_comments( $comments );
+
+		$this->assertSame( array(), $found );
+		$this->assertSame( array(), $separated['pings'] );
+	}
+
+	/**
+	 * Excluding 'pings' excludes nothing when no ping type is registered.
+	 *
+	 * @ticket 66733
+	 *
+	 * @covers WP_Comment_Query::query
+	 */
+	public function test_query_type__not_in_pings_excludes_nothing_without_registered_ping_types(): void {
+		$this->unregister_built_in_ping_types();
+
+		$comment  = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_approved' => '1',
+			)
+		);
+		$pingback = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_approved' => '1',
+				'comment_type'     => 'pingback',
+			)
+		);
+
+		$q     = new WP_Comment_Query();
+		$found = $q->query(
+			array(
+				'type__not_in' => 'pings',
+				'fields'       => 'ids',
+			)
+		);
+
+		$this->assertSameSets( array( $comment, $pingback ), $found );
+	}
+
+	/**
+	 * Re-registers the built-in ping types with `is_ping` filtered off.
+	 */
+	private function unregister_built_in_ping_types(): void {
+		$filter = static function ( array $args ): array {
+			$args['is_ping'] = false;
+
+			return $args;
+		};
+
+		add_filter( 'register_pingback_comment_type_args', $filter );
+		add_filter( 'register_trackback_comment_type_args', $filter );
+
+		create_initial_comment_types();
+
+		$this->assertSame( array(), get_comment_types( array( 'is_ping' => true ) ) );
+	}
+
+	/**
 	 * The registered ping types are part of the 'pings' cache key. Otherwise a plugin
 	 * registering a ping type would keep serving results cached before it existed, since
 	 * the comment last_changed salt only moves when a comment does.
