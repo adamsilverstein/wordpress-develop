@@ -215,6 +215,7 @@ final class WP_Comment_Type {
 		$args['description'] = is_string( $args['description'] ) ? $args['description'] : '';
 		$args['public']      = (bool) $args['public'];
 		$args['internal']    = (bool) $args['internal'];
+		$args['is_ping']     = (bool) $args['is_ping'];
 
 		if ( isset( $args['label'] ) && ! is_string( $args['label'] ) ) {
 			unset( $args['label'] );

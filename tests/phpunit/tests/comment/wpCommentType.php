@@ -38,6 +38,28 @@ class Tests_Comment_WpCommentType extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A filter can return any value for `is_ping`, so it is cast like `public` and `internal`.
+	 *
+	 * @ticket 66733
+	 *
+	 * @covers ::set_props
+	 */
+	public function test_is_ping_is_cast_to_bool(): void {
+		add_filter(
+			'register_comment_type_args',
+			static function ( array $args ): array {
+				$args['is_ping'] = 1;
+
+				return $args;
+			}
+		);
+
+		$comment_type = new WP_Comment_Type( 'foo' );
+
+		$this->assertTrue( $comment_type->is_ping );
+	}
+
+	/**
 	 * @ticket 35214
 	 *
 	 * @covers ::set_props
