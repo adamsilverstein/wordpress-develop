@@ -333,8 +333,6 @@ function get_comments( $args = '' ) {
 /**
  * Creates the initial comment types when 'init' action is fired.
  *
- * See register_comment_type() for accepted arguments.
- *
  * @since 7.3.0
  */
 function create_initial_comment_types(): void {
@@ -460,6 +458,15 @@ function create_initial_comment_types(): void {
  *                                  WP_Error object on failure.
  *
  * @phpstan-param non-falsy-string $comment_type
+ * @phpstan-param array{
+ *     label?:       string,
+ *     labels?:      string[],
+ *     description?: string,
+ *     public?:      bool,
+ *     internal?:    bool,
+ *     _builtin?:    bool,
+ *     ...
+ * } $args
  */
 function register_comment_type( string $comment_type, array $args = array() ) {
 	global $wp_comment_types;
@@ -607,14 +614,10 @@ function unregister_comment_type( string $comment_type ) {
  * @param string $comment_type The name of a registered comment type.
  * @return WP_Comment_Type|null WP_Comment_Type object if it exists, null otherwise.
  */
-function get_comment_type_object( $comment_type ): ?WP_Comment_Type {
+function get_comment_type_object( string $comment_type ): ?WP_Comment_Type {
 	global $wp_comment_types;
 
-	if ( ! is_scalar( $comment_type ) || empty( $wp_comment_types[ $comment_type ] ) ) {
-		return null;
-	}
-
-	return $wp_comment_types[ $comment_type ];
+	return $wp_comment_types[ $comment_type ] ?? null;
 }
 
 /**
@@ -658,11 +661,16 @@ function get_comment_types( $args = array(), $output = 'names', $operator = 'and
  *
  * @param string[] $excluded_types Comment types excluded by default.
  * @return string[] Comment types excluded by default, including every internal type.
+ *
+ * @phpstan-return list<string>
  */
 function _wp_exclude_internal_comment_types( $excluded_types ): array {
+	if ( ! is_array( $excluded_types ) ) {
+		$excluded_types = array();
+	}
 	$internal_types = get_comment_types( array( 'internal' => true ) );
 
-	return array_values( array_unique( array_merge( (array) $excluded_types, $internal_types ) ) );
+	return array_values( array_unique( array_merge( $excluded_types, $internal_types ) ) );
 }
 
 /**
@@ -674,7 +682,7 @@ function _wp_exclude_internal_comment_types( $excluded_types ): array {
  * @return bool Whether the comment type is registered.
  */
 function comment_type_exists( $comment_type ): bool {
-	return (bool) get_comment_type_object( $comment_type );
+	return get_comment_type_object( $comment_type ) instanceof WP_Comment_Type;
 }
 
 /**
@@ -2525,6 +2533,8 @@ function wp_unspam_comment( $comment_id ) {
  *
  * @param int|WP_Comment $comment_id Comment ID or WP_Comment object
  * @return string|false Status might be 'trash', 'approved', 'unapproved', 'spam'. False on failure.
+ *
+ * @phpstan-return 'approved'|'spam'|'trash'|'unapproved'|false
  */
 function wp_get_comment_status( $comment_id ) {
 	$comment = get_comment( $comment_id );
