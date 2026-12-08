@@ -235,6 +235,50 @@ class WP_Test_REST_Comment_Types_Controller extends WP_Test_REST_Controller_Test
 	}
 
 	/**
+	 * Tests that `_fields` filters each entry of the collection, not its comment type keys.
+	 *
+	 * @ticket 66731
+	 *
+	 * @dataProvider data_get_items_with_fields_limits_each_entry
+	 *
+	 * @param string   $fields        The `_fields` value.
+	 * @param string[] $expected_keys The keys expected in each entry.
+	 */
+	public function test_get_items_with_fields_limits_each_entry( string $fields, array $expected_keys ): void {
+		$request = new WP_REST_Request( 'GET', '/wp/v2/comment-types' );
+		$request->set_param( '_fields', $fields );
+		$server   = rest_get_server();
+		$response = rest_filter_response_fields( $server->dispatch( $request ), $server, $request );
+		$data     = $response->get_data();
+
+		$this->assertIsArray( $data );
+		$this->assertSame(
+			array_keys( get_comment_types( array( 'show_in_rest' => true ) ) ),
+			array_keys( $data ),
+			'Every exposed comment type should stay in the collection.'
+		);
+		foreach ( $data as $name => $entry ) {
+			$this->assertIsArray( $entry );
+			$this->assertSame( $expected_keys, array_keys( $entry ), 'Unexpected keys for the ' . print_r( $name, true ) . ' entry.' );
+		}
+		$this->assertIsArray( $data['comment'] );
+		$this->assertSame( 'comment', $data['comment']['slug'] );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{0: string, 1: string[]}>
+	 */
+	public static function data_get_items_with_fields_limits_each_entry(): array {
+		return array(
+			'one field'        => array( 'slug', array( 'slug' ) ),
+			'two fields'       => array( 'slug,name', array( 'name', 'slug' ) ),
+			'field with links' => array( 'slug,_links', array( 'slug', '_links' ) ),
+		);
+	}
+
+	/**
 	 * @ticket 35214
 	 */
 	public function test_additional_field_registered_for_comment_type_is_included(): void {

@@ -46,6 +46,8 @@ class WP_REST_Comment_Types_Controller extends WP_REST_Controller {
 					'callback'            => array( $this, 'get_items' ),
 					'permission_callback' => array( $this, 'get_items_permissions_check' ),
 					'args'                => $this->get_collection_params(),
+					// get_items() applies `_fields` to each entry; the server would match it against the type keys.
+					'data_processing'     => array( 'fields' => false ),
 				),
 				'schema' => array( $this, 'get_public_item_schema' ),
 			)
@@ -113,8 +115,14 @@ class WP_REST_Comment_Types_Controller extends WP_REST_Controller {
 
 		// Edit-context requests are gated globally by get_items_permissions_check().
 		foreach ( $types as $type ) {
-			$comment_type        = $this->prepare_item_for_response( $type, $request );
-			$data[ $type->name ] = $this->prepare_response_for_collection( $comment_type );
+			$comment_type = $this->prepare_item_for_response( $type, $request );
+			$item         = $this->prepare_response_for_collection( $comment_type );
+
+			if ( isset( $request['_fields'] ) ) {
+				$item = rest_filter_response_fields( new WP_REST_Response( $item ), rest_get_server(), $request )->get_data();
+			}
+
+			$data[ $type->name ] = $item;
 		}
 
 		return rest_ensure_response( $data );
