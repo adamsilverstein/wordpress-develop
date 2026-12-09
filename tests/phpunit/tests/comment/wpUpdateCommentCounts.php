@@ -23,7 +23,7 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @ticket 65537
+	 * @ticket 66730
 	 */
 	public function test_returns_zero_when_there_is_nothing_to_recalculate(): void {
 		$this->assertSame( 0, wp_update_comment_counts( array() ) );
@@ -31,7 +31,7 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @ticket 65537
+	 * @ticket 66730
 	 */
 	public function test_recalculates_only_the_given_posts(): void {
 		$post_a = self::factory()->post->create();
@@ -61,7 +61,7 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @ticket 65537
+	 * @ticket 66730
 	 */
 	public function test_deduplicates_repeated_post_ids(): void {
 		$post_id = self::factory()->post->create();
@@ -80,7 +80,7 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @ticket 65537
+	 * @ticket 66730
 	 */
 	public function test_null_recalculates_all_posts_with_comments(): void {
 		$post_a = self::factory()->post->create();
@@ -110,7 +110,7 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 	/**
 	 * Nonexistent, zero, and negative post IDs are skipped, not recounted.
 	 *
-	 * @ticket 65537
+	 * @ticket 66730
 	 */
 	public function test_invalid_post_ids_are_skipped(): void {
 		$post_id = self::factory()->post->create();
@@ -131,7 +131,7 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 	 * An explicit ID for a post with no remaining comment rows forces a stale
 	 * stored count back to zero.
 	 *
-	 * @ticket 65537
+	 * @ticket 66730
 	 */
 	public function test_explicit_id_resets_stale_count_on_commentless_post(): void {
 		$post_id = self::factory()->post->create();
@@ -145,7 +145,7 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 	 * The null path also visits posts with a nonzero stored count but no
 	 * remaining comment rows, which the comments table alone cannot reveal.
 	 *
-	 * @ticket 65537
+	 * @ticket 66730
 	 */
 	public function test_null_path_resets_stale_count_on_commentless_post(): void {
 		$post_id = self::factory()->post->create();
@@ -158,12 +158,16 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Recounting bumps the comment last_changed key so cached query results
-	 * from before the excluded set changed are invalidated.
+	 * A recount only rewrites `comment_count`, and comment query cache keys already
+	 * carry the excluded types, so cached comment queries should survive it.
 	 *
-	 * @ticket 65537
+	 * @ticket 66730
+	 *
+	 * @dataProvider data_recount_arguments
+	 *
+	 * @param bool $recount_all Whether to recount every post rather than the one created.
 	 */
-	public function test_recount_invalidates_comment_query_cache(): void {
+	public function test_recount_leaves_the_comment_query_cache_alone( bool $recount_all ): void {
 		$post_id = self::factory()->post->create();
 		self::factory()->comment->create(
 			array(
@@ -171,51 +175,34 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 				'comment_approved' => 1,
 			)
 		);
+		$this->set_stored_count( $post_id, 3 );
 
 		$before = wp_cache_get_last_changed( 'comment' );
 
-		wp_update_comment_counts( $post_id );
-
-		$this->assertNotSame( $before, wp_cache_get_last_changed( 'comment' ) );
-	}
-
-	/**
-	 * A call with nothing to recount should not flush every cached comment query.
-	 *
-	 * @ticket 65537
-	 *
-	 * @dataProvider data_no_op_recount_arguments
-	 *
-	 * @param int[] $post_ids Post IDs to pass to wp_update_comment_counts().
-	 */
-	public function test_no_op_recount_leaves_the_comment_query_cache_alone( array $post_ids ): void {
-		$before = wp_cache_get_last_changed( 'comment' );
-
-		$this->assertSame( 0, wp_update_comment_counts( $post_ids ) );
+		$this->assertSame( 1, wp_update_comment_counts( $recount_all ? null : $post_id ) );
+		$this->assertSame( '1', get_comments_number( $post_id ) );
 		$this->assertSame( $before, wp_cache_get_last_changed( 'comment' ) );
 	}
 
 	/**
-	 * The null path should not flush cached comment queries when no post needs a recount.
+	 * Data provider for test_recount_leaves_the_comment_query_cache_alone().
 	 *
-	 * @ticket 65537
+	 * @return array<string, array{bool}>
 	 */
-	public function test_null_path_with_nothing_to_recount_leaves_the_comment_query_cache_alone(): void {
-		self::factory()->post->create();
-
-		$before = wp_cache_get_last_changed( 'comment' );
-
-		$this->assertSame( 0, wp_update_comment_counts() );
-		$this->assertSame( $before, wp_cache_get_last_changed( 'comment' ) );
+	public function data_recount_arguments(): array {
+		return array(
+			'given post ID' => array( false ),
+			'every post'    => array( true ),
+		);
 	}
 
 	/**
-	 * Comments left behind by a deleted post give the null path a batch to visit
-	 * but nothing to recount, so cached comment queries should survive.
+	 * Comments left behind by a deleted post give a full recount a batch to visit
+	 * but no post to recount.
 	 *
-	 * @ticket 65537
+	 * @ticket 66730
 	 */
-	public function test_null_path_with_only_orphaned_comments_leaves_the_comment_query_cache_alone(): void {
+	public function test_null_path_skips_orphaned_comments(): void {
 		self::factory()->comment->create(
 			array(
 				'comment_post_ID'  => PHP_INT_MAX,
@@ -223,46 +210,14 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 			)
 		);
 
-		$before = wp_cache_get_last_changed( 'comment' );
-
 		$this->assertSame( 0, wp_update_comment_counts() );
-		$this->assertSame( $before, wp_cache_get_last_changed( 'comment' ) );
-	}
-
-	/**
-	 * Recounting every post bumps the comment last_changed key.
-	 *
-	 * @ticket 65537
-	 */
-	public function test_null_path_recount_invalidates_comment_query_cache(): void {
-		$post_id = self::factory()->post->create();
-		$this->set_stored_count( $post_id, 3 );
-
-		$before = wp_cache_get_last_changed( 'comment' );
-
-		wp_update_comment_counts();
-
-		$this->assertNotSame( $before, wp_cache_get_last_changed( 'comment' ) );
-	}
-
-	/**
-	 * Data provider for test_no_op_recount_leaves_the_comment_query_cache_alone().
-	 *
-	 * @return array<string, array<int[]>>
-	 */
-	public function data_no_op_recount_arguments(): array {
-		return array(
-			'empty list'       => array( array() ),
-			'only invalid IDs' => array( array( 0, -1 ) ),
-			'nonexistent post' => array( array( PHP_INT_MAX ) ),
-		);
 	}
 
 	/**
 	 * The keyset loop has to advance across batches, and a post that has both comments
 	 * and a stale nonzero count is only visited by the first pass.
 	 *
-	 * @ticket 65537
+	 * @ticket 66730
 	 */
 	public function test_recount_crosses_batch_boundaries(): void {
 		$post_ids = self::factory()->post->create_many( 5 );
@@ -301,7 +256,7 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 	 * Posts found by only one of the two passes are all visited when their IDs
 	 * interleave and each pass spans several batches.
 	 *
-	 * @ticket 65537
+	 * @ticket 66730
 	 */
 	public function test_recount_visits_posts_from_both_passes_across_batches(): void {
 		$post_ids = self::factory()->post->create_many( 6 );
@@ -339,7 +294,7 @@ class Tests_Comment_wpUpdateCommentCounts extends WP_UnitTestCase {
 	 * The headline scenario: a type that joins the excluded set after comments
 	 * already exist must not keep inflating a previously stored count.
 	 *
-	 * @ticket 65537
+	 * @ticket 66730
 	 */
 	public function test_recalculation_drops_a_newly_excluded_type(): void {
 		$post_id = self::factory()->post->create();
