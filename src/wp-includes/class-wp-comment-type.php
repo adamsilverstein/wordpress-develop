@@ -237,7 +237,7 @@ final class WP_Comment_Type {
 		$args['internal']    = (bool) $args['internal'];
 		$args['is_ping']     = (bool) $args['is_ping'];
 
-		if ( isset( $args['label'] ) && ! is_string( $args['label'] ) ) {
+		if ( array_key_exists( 'label', $args ) && ! is_string( $args['label'] ) ) {
 			unset( $args['label'] );
 		}
 
