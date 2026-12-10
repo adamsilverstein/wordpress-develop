@@ -102,9 +102,8 @@ final class WP_Comment_Type {
 	 * Default is the value of $public.
 	 *
 	 * @since 7.3.0
-	 * @var bool
 	 */
-	public $show_in_rest;
+	public bool $show_in_rest = true;
 
 	/**
 	 * Whether this comment type is a native or "built-in" comment type.
@@ -213,10 +212,11 @@ final class WP_Comment_Type {
 		$args['_builtin'] = $is_builtin;
 
 		// The filters can return anything, so match the declared property types before assigning.
-		$args['labels']      = is_array( $args['labels'] ) || is_object( $args['labels'] ) ? (object) (array) $args['labels'] : new stdClass();
-		$args['description'] = is_string( $args['description'] ) ? $args['description'] : '';
-		$args['public']      = (bool) $args['public'];
-		$args['internal']    = (bool) $args['internal'];
+		$args['labels']       = is_array( $args['labels'] ) || is_object( $args['labels'] ) ? (object) (array) $args['labels'] : new stdClass();
+		$args['description']  = is_string( $args['description'] ) ? $args['description'] : '';
+		$args['public']       = (bool) $args['public'];
+		$args['internal']     = (bool) $args['internal'];
+		$args['show_in_rest'] = (bool) $args['show_in_rest'];
 
 		if ( array_key_exists( 'label', $args ) && ! is_string( $args['label'] ) ) {
 			unset( $args['label'] );

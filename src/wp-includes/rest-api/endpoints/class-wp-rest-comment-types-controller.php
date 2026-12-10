@@ -206,12 +206,20 @@ class WP_REST_Comment_Types_Controller extends WP_REST_Controller {
 			$data['description'] = $comment_type->description;
 		}
 
+		if ( rest_is_field_included( 'internal', $fields ) ) {
+			$data['internal'] = $comment_type->internal;
+		}
+
 		if ( rest_is_field_included( 'labels', $fields ) ) {
 			$data['labels'] = $comment_type->labels;
 		}
 
 		if ( rest_is_field_included( 'name', $fields ) ) {
 			$data['name'] = $comment_type->label;
+		}
+
+		if ( rest_is_field_included( 'public', $fields ) ) {
+			$data['public'] = $comment_type->public;
 		}
 
 		if ( rest_is_field_included( 'slug', $fields ) ) {
@@ -288,6 +296,12 @@ class WP_REST_Comment_Types_Controller extends WP_REST_Controller {
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
+				'internal'    => array(
+					'description' => __( 'Whether comments of this type are excluded from comment queries and counts by default.' ),
+					'type'        => 'boolean',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
 				'labels'      => array(
 					'description' => __( 'Human-readable labels for the comment type for various contexts.' ),
 					'type'        => 'object',
@@ -298,6 +312,12 @@ class WP_REST_Comment_Types_Controller extends WP_REST_Controller {
 					'description' => __( 'The title for the comment type.' ),
 					'type'        => 'string',
 					'context'     => array( 'view', 'edit', 'embed' ),
+					'readonly'    => true,
+				),
+				'public'      => array(
+					'description' => __( 'Whether the comment type is intended for public use.' ),
+					'type'        => 'boolean',
+					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
 				'slug'        => array(
