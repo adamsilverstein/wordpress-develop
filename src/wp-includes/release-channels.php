@@ -140,3 +140,70 @@ function wp_set_release_channel( string $channel ): bool {
 
 	return $updated;
 }
+
+/**
+ * Returns the plugins release channels install.
+ *
+ * Keys are WordPress.org plugin slugs. Each value is the most stable channel
+ * that installs the plugin, so a plugin listed for 'dev' is also installed
+ * on Canary.
+ *
+ * @since 7.3.0
+ *
+ * @return array<string, string> Release channel slugs, keyed by plugin slug.
+ */
+function wp_get_release_channel_plugins(): array {
+	$plugins = array(
+		'gutenberg'       => 'preview',
+		'ai'              => 'canary',
+		'performance-lab' => 'canary',
+	);
+
+	/**
+	 * Filters the plugins release channels install.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param array<string, string> $plugins Release channel slugs, keyed by WordPress.org plugin slug.
+	 */
+	$plugins = apply_filters( 'wp_release_channel_plugins', $plugins );
+
+	if ( ! is_array( $plugins ) ) {
+		return array();
+	}
+
+	return array_filter(
+		$plugins,
+		static function ( $channel, $slug ): bool {
+			return is_string( $slug ) && '' !== $slug && wp_is_valid_release_channel( $channel );
+		},
+		ARRAY_FILTER_USE_BOTH
+	);
+}
+
+/**
+ * Returns the plugins a release channel installs.
+ *
+ * @since 7.3.0
+ *
+ * @param string $channel Optional. Release channel slug. Default the site's channel.
+ * @return string[] WordPress.org plugin slugs.
+ */
+function wp_get_plugins_for_release_channel( string $channel = '' ): array {
+	$channels = wp_get_release_channels();
+	$position = array_search( '' === $channel ? wp_get_release_channel() : $channel, $channels, true );
+
+	if ( false === $position ) {
+		return array();
+	}
+
+	$slugs = array();
+
+	foreach ( wp_get_release_channel_plugins() as $slug => $plugin_channel ) {
+		if ( array_search( $plugin_channel, $channels, true ) <= $position ) {
+			$slugs[] = $slug;
+		}
+	}
+
+	return $slugs;
+}
