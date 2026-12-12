@@ -15,6 +15,13 @@ class Tests_Release_Channels extends WP_UnitTestCase {
 	 */
 	private string $version_check_url = '';
 
+	/**
+	 * Body returned for version check requests.
+	 *
+	 * @var string
+	 */
+	private string $version_check_body = '';
+
 	public function tear_down(): void {
 		delete_site_option( 'release_channel' );
 		parent::tear_down();
@@ -202,6 +209,92 @@ class Tests_Release_Channels extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @ticket 67048
+	 *
+	 * @covers ::wp_version_check
+	 */
+	public function test_version_check_refetches_when_channel_changes(): void {
+		set_site_transient(
+			'update_core',
+			(object) array(
+				'updates'         => array(),
+				'last_checked'    => time(),
+				'version_checked' => wp_get_wp_version(),
+				'release_channel' => 'canary',
+			)
+		);
+		add_filter( 'pre_http_request', array( $this, 'capture_version_check' ), 10, 3 );
+
+		wp_version_check();
+
+		$this->assertNotEmpty( $this->version_check_url, 'Offers for another channel should not be reused.' );
+	}
+
+	/**
+	 * @ticket 67048
+	 *
+	 * @covers ::wp_version_check
+	 *
+	 * @dataProvider data_version_check_pre_release_offers
+	 *
+	 * @param bool     $chose_stable Whether the site chose Stable.
+	 * @param string[] $expected     Expected offered versions.
+	 */
+	public function test_version_check_pre_release_offers( bool $chose_stable, array $expected ): void {
+		if ( defined( 'WP_AUTO_UPDATE_CORE' ) || defined( 'WP_RELEASE_CHANNEL' ) ) {
+			$this->markTestSkipped( 'A constant sets the channel.' );
+		}
+
+		if ( ! str_contains( wp_get_wp_version(), '-' ) ) {
+			$this->markTestSkipped( 'Requires a pre-release build.' );
+		}
+
+		if ( $chose_stable ) {
+			wp_set_release_channel( 'canary' );
+			wp_set_release_channel( 'stable' );
+		}
+
+		$this->version_check_body = (string) wp_json_encode(
+			array(
+				'offers' => array(
+					array(
+						'response' => 'development',
+						'version'  => '99.0-alpha-1',
+					),
+					array(
+						'response' => 'latest',
+						'version'  => '7.2',
+					),
+					array(
+						'response' => 'autoupdate',
+						'version'  => '99.0-alpha-1',
+					),
+				),
+			)
+		);
+		add_filter( 'pre_http_request', array( $this, 'capture_version_check' ), 10, 3 );
+
+		wp_version_check( array(), true );
+
+		$current = get_site_transient( 'update_core' );
+		$this->assertInstanceOf( stdClass::class, $current );
+		$this->assertIsArray( $current->updates );
+		$this->assertSame( $expected, wp_list_pluck( $current->updates, 'version' ) );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{0: bool, 1: string[]}>
+	 */
+	public function data_version_check_pre_release_offers(): array {
+		return array(
+			'never chose a channel' => array( false, array( '99.0-alpha-1', '7.2', '99.0-alpha-1' ) ),
+			'chose stable'          => array( true, array( '7.2' ) ),
+		);
+	}
+
+	/**
 	 * Captures the version check request and short-circuits it.
 	 *
 	 * @param false|array<string, mixed> $response    Preempted response.
@@ -218,7 +311,7 @@ class Tests_Release_Channels extends WP_UnitTestCase {
 
 		return array(
 			'headers'  => array(),
-			'body'     => '',
+			'body'     => $this->version_check_body,
 			'response' => array(
 				'code'    => 200,
 				'message' => 'OK',

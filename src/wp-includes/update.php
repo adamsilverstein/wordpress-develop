@@ -37,11 +37,15 @@ function wp_version_check( $extra_stats = array(), $force_check = false ) {
 
 	$php_version = PHP_VERSION;
 
-	$current      = get_site_transient( 'update_core' );
-	$translations = wp_get_installed_translations( 'core' );
+	$current         = get_site_transient( 'update_core' );
+	$translations    = wp_get_installed_translations( 'core' );
+	$release_channel = wp_get_release_channel();
 
-	// Invalidate the transient when $wp_version changes.
-	if ( is_object( $current ) && wp_get_wp_version() !== $current->version_checked ) {
+	// Invalidate the transient when $wp_version or the release channel changes.
+	if ( is_object( $current )
+		&& ( wp_get_wp_version() !== $current->version_checked
+			|| ( $current->release_channel ?? 'stable' ) !== $release_channel )
+	) {
 		$current = false;
 	}
 
@@ -49,6 +53,7 @@ function wp_version_check( $extra_stats = array(), $force_check = false ) {
 		$current                  = new stdClass();
 		$current->updates         = array();
 		$current->version_checked = wp_get_wp_version();
+		$current->release_channel = $release_channel;
 	}
 
 	if ( ! empty( $extra_stats ) ) {
@@ -96,8 +101,7 @@ function wp_version_check( $extra_stats = array(), $force_check = false ) {
 
 	$extensions = get_loaded_extensions();
 	sort( $extensions, SORT_STRING | SORT_FLAG_CASE );
-	$release_channel = wp_get_release_channel();
-	$query           = array(
+	$query = array(
 		'version'            => wp_get_wp_version(),
 		'php'                => $php_version,
 		'locale'             => $locale,
@@ -322,10 +326,29 @@ function wp_version_check( $extra_stats = array(), $force_check = false ) {
 		);
 	}
 
+	/*
+	 * Without a channel, the API offers nightlies to pre-release builds. A site
+	 * that chose Stable keeps its build until Stable catches up instead.
+	 */
+	if ( is_array( $offers ) && 'stable' === $release_channel && ! isset( $query['channel'] )
+		&& ( defined( 'WP_RELEASE_CHANNEL' ) || false !== get_site_option( 'release_channel', false ) )
+	) {
+		$offers = array_values(
+			array_filter(
+				$offers,
+				static function ( $offer ): bool {
+					return is_object( $offer ) && isset( $offer->version ) && is_string( $offer->version )
+						&& ! str_contains( $offer->version, '-' );
+				}
+			)
+		);
+	}
+
 	$updates                  = new stdClass();
 	$updates->updates         = $offers;
 	$updates->last_checked    = time();
 	$updates->version_checked = wp_get_wp_version();
+	$updates->release_channel = $release_channel;
 
 	if ( isset( $body['translations'] ) ) {
 		$updates->translations = $body['translations'];
