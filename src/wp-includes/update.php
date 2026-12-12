@@ -96,7 +96,8 @@ function wp_version_check( $extra_stats = array(), $force_check = false ) {
 
 	$extensions = get_loaded_extensions();
 	sort( $extensions, SORT_STRING | SORT_FLAG_CASE );
-	$query = array(
+	$release_channel = wp_get_release_channel();
+	$query           = array(
 		'version'            => wp_get_wp_version(),
 		'php'                => $php_version,
 		'locale'             => $locale,
@@ -113,6 +114,7 @@ function wp_version_check( $extra_stats = array(), $force_check = false ) {
 			'bits' => PHP_INT_SIZE === 4 ? 32 : 64,
 		),
 		'image_support'      => array(),
+		'release_channel'    => $release_channel,
 	);
 
 	// Check for default tables using the MyISAM engine.
@@ -188,6 +190,7 @@ function wp_version_check( $extra_stats = array(), $force_check = false ) {
 	 *
 	 * @since 4.9.0
 	 * @since 6.1.0 Added `$extensions`, `$platform_flags`, and `$image_support` to the `$query` parameter.
+	 * @since 7.3.0 Added `$release_channel` to the `$query` parameter.
 	 *
 	 * @param array $query {
 	 *     Version check query arguments.
@@ -204,6 +207,7 @@ function wp_version_check( $extra_stats = array(), $force_check = false ) {
 	 *     @type array  $extensions         List of PHP extensions and their versions.
 	 *     @type array  $platform_flags     List containing the operating system name and bit support.
 	 *     @type array  $image_support      List of image formats supported by GD and Imagick.
+	 *     @type string $release_channel    The site's release channel.
 	 * }
 	 */
 	$query = apply_filters( 'core_version_check_query_args', $query );
@@ -221,6 +225,17 @@ function wp_version_check( $extra_stats = array(), $force_check = false ) {
 		&& in_array( WP_AUTO_UPDATE_CORE, array( 'beta', 'rc', 'development', 'branch-development' ), true )
 	) {
 		$query['channel'] = WP_AUTO_UPDATE_CORE;
+	} else {
+		// Request pre-release offers for release channels other than Stable.
+		$update_channels = array(
+			'preview' => 'rc',
+			'dev'     => 'beta',
+			'canary'  => 'development',
+		);
+
+		if ( isset( $update_channels[ $release_channel ] ) ) {
+			$query['channel'] = $update_channels[ $release_channel ];
+		}
 	}
 
 	$url      = 'http://api.wordpress.org/core/version-check/1.7/?' . http_build_query( $query, '', '&' );

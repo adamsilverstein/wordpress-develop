@@ -8,6 +8,13 @@
  */
 class Tests_Release_Channels extends WP_UnitTestCase {
 
+	/**
+	 * URL of the last version check request.
+	 *
+	 * @var string
+	 */
+	private string $version_check_url = '';
+
 	public function tear_down(): void {
 		delete_site_option( 'release_channel' );
 		parent::tear_down();
@@ -150,5 +157,74 @@ class Tests_Release_Channels extends WP_UnitTestCase {
 	 */
 	public function test_is_release_channel_at_least_with_unknown_channel(): void {
 		$this->assertFalse( wp_is_release_channel_at_least( 'nightly' ) );
+	}
+
+	/**
+	 * @ticket 67048
+	 *
+	 * @covers ::wp_version_check
+	 *
+	 * @dataProvider data_version_check_sends_release_channel
+	 *
+	 * @param string      $channel        The site's channel.
+	 * @param string|null $update_channel Expected update API channel, or null for none.
+	 */
+	public function test_version_check_sends_release_channel( string $channel, ?string $update_channel ): void {
+		if ( defined( 'WP_AUTO_UPDATE_CORE' ) ) {
+			$this->markTestSkipped( 'WP_AUTO_UPDATE_CORE sets the update API channel.' );
+		}
+
+		wp_set_release_channel( $channel );
+		add_filter( 'pre_http_request', array( $this, 'capture_version_check' ), 10, 3 );
+
+		wp_version_check( array(), true );
+
+		$this->assertNotEmpty( $this->version_check_url, 'The version check request was not made.' );
+
+		parse_str( (string) wp_parse_url( $this->version_check_url, PHP_URL_QUERY ), $query );
+
+		$this->assertSame( $channel, $query['release_channel'] ?? null, 'The release channel was not sent.' );
+		$this->assertSame( $update_channel, $query['channel'] ?? null, 'The update API channel does not match.' );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{0: string, 1: string|null}>
+	 */
+	public function data_version_check_sends_release_channel(): array {
+		return array(
+			'stable'  => array( 'stable', null ),
+			'preview' => array( 'preview', 'rc' ),
+			'dev'     => array( 'dev', 'beta' ),
+			'canary'  => array( 'canary', 'development' ),
+		);
+	}
+
+	/**
+	 * Captures the version check request and short-circuits it.
+	 *
+	 * @param false|array<string, mixed> $response    Preempted response.
+	 * @param array<string, mixed>       $parsed_args Request arguments.
+	 * @param string                     $url         Request URL.
+	 * @return false|array<string, mixed> Fake response for version checks.
+	 */
+	public function capture_version_check( $response, array $parsed_args, string $url ) {
+		if ( ! str_contains( $url, 'core/version-check' ) ) {
+			return $response;
+		}
+
+		$this->version_check_url = $url;
+
+		return array(
+			'headers'  => array(),
+			'body'     => '',
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
+			),
+			'cookies'  => array(),
+			'filename' => null,
+		);
 	}
 }
