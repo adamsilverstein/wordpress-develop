@@ -1,0 +1,244 @@
+<?php
+
+/**
+ * Tests for the release channel plugin list and installer.
+ *
+ * @group release-channels
+ * @group upgrade
+ */
+class Tests_Release_Channel_Plugins extends WP_UnitTestCase {
+
+	/**
+	 * Slugs passed to plugins_api().
+	 *
+	 * @var string[]
+	 */
+	private array $requested_slugs = array();
+
+	public function set_up(): void {
+		parent::set_up();
+
+		add_filter(
+			'wp_release_channel_plugins',
+			static function (): array {
+				return array(
+					'rc-test-preview' => 'preview',
+					'rc-test-canary'  => 'canary',
+				);
+			}
+		);
+	}
+
+	public function tear_down(): void {
+		$test_plugin_dir = WP_PLUGIN_DIR . '/rc-test-preview';
+		if ( is_dir( $test_plugin_dir ) ) {
+			$this->rmdir( $test_plugin_dir );
+			rmdir( $test_plugin_dir );
+		}
+
+		delete_site_option( 'release_channel' );
+		delete_site_option( 'auto_update_plugins' );
+		parent::tear_down();
+	}
+
+	/**
+	 * @ticket 67048
+	 *
+	 * @covers ::wp_get_release_channel_plugins
+	 */
+	public function test_filter_drops_invalid_entries(): void {
+		add_filter(
+			'wp_release_channel_plugins',
+			static function ( array $plugins ): array {
+				$plugins['rc-test-unknown'] = 'nightly';
+				$plugins[0]                 = 'canary';
+				return $plugins;
+			},
+			20
+		);
+
+		$this->assertSame(
+			array(
+				'rc-test-preview' => 'preview',
+				'rc-test-canary'  => 'canary',
+			),
+			wp_get_release_channel_plugins()
+		);
+	}
+
+	/**
+	 * @ticket 67048
+	 *
+	 * @covers ::wp_get_plugins_for_release_channel
+	 *
+	 * @dataProvider data_plugins_for_release_channel
+	 *
+	 * @param string   $channel  Release channel.
+	 * @param string[] $expected Expected plugin slugs.
+	 */
+	public function test_plugins_for_release_channel( string $channel, array $expected ): void {
+		$this->assertSame( $expected, wp_get_plugins_for_release_channel( $channel ) );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{0: string, 1: string[]}>
+	 */
+	public function data_plugins_for_release_channel(): array {
+		return array(
+			'stable'  => array( 'stable', array() ),
+			'preview' => array( 'preview', array( 'rc-test-preview' ) ),
+			'dev'     => array( 'dev', array( 'rc-test-preview' ) ),
+			'canary'  => array( 'canary', array( 'rc-test-preview', 'rc-test-canary' ) ),
+			'unknown' => array( 'nightly', array() ),
+		);
+	}
+
+	/**
+	 * @ticket 67048
+	 *
+	 * @covers ::wp_get_plugins_for_release_channel
+	 */
+	public function test_plugins_for_release_channel_defaults_to_site_channel(): void {
+		wp_set_release_channel( 'preview' );
+
+		$this->assertSame( array( 'rc-test-preview' ), wp_get_plugins_for_release_channel() );
+	}
+
+	/**
+	 * @ticket 67048
+	 *
+	 * @covers ::wp_install_release_channel_plugins
+	 */
+	public function test_install_installs_only_the_channels_plugins(): void {
+		wp_set_release_channel( 'canary' );
+		add_filter( 'plugins_api', array( $this, 'fail_plugins_api' ), 10, 3 );
+
+		$results = wp_install_release_channel_plugins( array( 'rc-test-canary' ) );
+
+		$this->assertSame( array( 'rc-test-preview' ), $this->requested_slugs, 'Skipped plugins should not be requested.' );
+		$this->assertIsArray( $results );
+		$this->assertSame( array( 'rc-test-preview' ), array_keys( $results ) );
+		$this->assertWPError( $results['rc-test-preview'] );
+	}
+
+	/**
+	 * @ticket 67048
+	 *
+	 * @covers ::wp_install_release_channel_plugins
+	 */
+	public function test_install_does_nothing_on_stable(): void {
+		add_filter( 'plugins_api', array( $this, 'fail_plugins_api' ), 10, 3 );
+
+		$this->assertSame( array(), wp_install_release_channel_plugins() );
+		$this->assertSame( array(), $this->requested_slugs );
+	}
+
+	/**
+	 * @ticket 67048
+	 *
+	 * @covers ::wp_install_release_channel_plugins
+	 */
+	public function test_install_skips_installed_plugins(): void {
+		wp_set_release_channel( 'preview' );
+		add_filter( 'plugins_api', array( $this, 'fail_plugins_api' ), 10, 3 );
+		wp_cache_set(
+			'plugins',
+			array( '' => array( 'rc-test-preview/rc-test-preview.php' => array( 'Name' => 'Test' ) ) ),
+			'plugins'
+		);
+
+		$this->assertSame( array(), wp_install_release_channel_plugins() );
+		$this->assertSame( array(), $this->requested_slugs );
+
+		wp_cache_delete( 'plugins', 'plugins' );
+	}
+
+	/**
+	 * @ticket 67048
+	 *
+	 * @covers ::wp_install_release_channel_plugins
+	 */
+	public function test_install_respects_file_mods(): void {
+		wp_set_release_channel( 'canary' );
+		add_filter( 'file_mod_allowed', '__return_false' );
+
+		$this->assertWPError( wp_install_release_channel_plugins() );
+	}
+
+	/**
+	 * @ticket 67048
+	 *
+	 * @covers ::wp_install_release_channel_plugins
+	 * @covers ::_wp_install_release_channel_plugin
+	 */
+	public function test_install_activates_and_enables_auto_updates(): void {
+		if ( ! class_exists( 'ZipArchive' ) ) {
+			$this->markTestSkipped( 'ZipArchive is required.' );
+		}
+
+		$zip_file = wp_tempnam( 'rc-test-preview.zip' );
+		$zip      = new ZipArchive();
+		$zip->open( $zip_file, ZipArchive::OVERWRITE );
+		$zip->addFromString( 'rc-test-preview/rc-test-preview.php', "<?php\n/**\n * Plugin Name: Release Channel Test\n */\n" );
+		$zip->close();
+
+		add_filter(
+			'plugins_api',
+			static function (): object {
+				return (object) array( 'download_link' => 'https://example.org/rc-test-preview.zip' );
+			}
+		);
+		add_filter(
+			'upgrader_pre_download',
+			static function () use ( $zip_file ): string {
+				return $zip_file;
+			}
+		);
+		add_filter( 'plugins_auto_update_enabled', '__return_true' );
+		// The upgrader runs update checks when it finishes.
+		add_filter(
+			'pre_http_request',
+			static function (): array {
+				return array(
+					'headers'  => array(),
+					'body'     => '',
+					'response' => array(
+						'code'    => 200,
+						'message' => 'OK',
+					),
+					'cookies'  => array(),
+					'filename' => null,
+				);
+			}
+		);
+
+		wp_set_release_channel( 'preview' );
+		$results = wp_install_release_channel_plugins();
+
+		$plugin_file = 'rc-test-preview/rc-test-preview.php';
+		$this->assertIsArray( $results );
+		$this->assertSame( array( 'rc-test-preview' => $plugin_file ), $results );
+		$this->assertTrue( is_plugin_active( $plugin_file ), 'The plugin should be active.' );
+		$this->assertContains( $plugin_file, (array) get_site_option( 'auto_update_plugins', array() ), 'Auto-updates should be on.' );
+
+		deactivate_plugins( $plugin_file, true );
+	}
+
+	/**
+	 * Records the requested slug and fails the request.
+	 *
+	 * @param false|object|array<string, mixed> $result Response.
+	 * @param string                            $action API action.
+	 * @param object                            $args   Request arguments.
+	 * @return WP_Error Error for every request.
+	 */
+	public function fail_plugins_api( $result, string $action, object $args ): WP_Error {
+		if ( isset( $args->slug ) && is_string( $args->slug ) ) {
+			$this->requested_slugs[] = $args->slug;
+		}
+
+		return new WP_Error( 'rc_test', 'No network in tests.' );
+	}
+}
