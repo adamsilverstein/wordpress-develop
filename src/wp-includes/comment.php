@@ -438,10 +438,10 @@ function create_initial_comment_types(): void {
  *     @type bool       $public          Whether the comment type is intended for use publicly either
  *                                       via the admin interface or by front-end users. Core does not
  *                                       currently act on this argument. Default true.
- *     @type bool       $internal        Whether the comment type is for internal use only. Internal
- *                                       types are meant to be excluded from comment queries and
- *                                       counts by default. Core does not currently act on this
- *                                       argument. Default false.
+ *     @type bool       $internal        Whether the comment type is for internal use only.
+ *                                       Internal types are added to the
+ *                                       {@see 'default_excluded_comment_types'} list.
+ *                                       Default false.
  *     @type bool       $is_ping         Whether the comment type is a ping (a notification from
  *                                       another site). Ping types are grouped under 'pings' by
  *                                       separate_comments() and comment queries, and use compact
@@ -680,7 +680,7 @@ function _wp_exclude_internal_comment_types( $excluded_types ): array {
  * @return bool Whether the comment type is registered.
  */
 function comment_type_exists( $comment_type ): bool {
-	return get_comment_type_object( $comment_type ) instanceof WP_Comment_Type;
+	return is_string( $comment_type ) && get_comment_type_object( $comment_type ) instanceof WP_Comment_Type;
 }
 
 /**
@@ -707,7 +707,8 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
 
 	$defaults['menu_name'] = $defaults['name'];
 
-	$labels = (array) $comment_type_object->labels;
+	// Drop non-string values, so a null or array label falls back to its default.
+	$labels = array_filter( (array) $comment_type_object->labels, 'is_string' );
 
 	if ( ! empty( $comment_type_object->label ) && empty( $labels['name'] ) ) {
 		$labels['name'] = $comment_type_object->label;
@@ -749,7 +750,7 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
 	$labels = apply_filters( "comment_type_labels_{$comment_type}", $labels );
 
 	// Ensure that the filtered labels contain all required default values.
-	$labels = (object) array_merge( (array) $default_labels, (array) $labels );
+	$labels = (object) array_merge( (array) $default_labels, array_filter( (array) $labels, 'is_string' ) );
 
 	return $labels;
 }
