@@ -159,6 +159,19 @@ class Tests_Comment_Types extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Non-string values are not registered types and must not throw.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::comment_type_exists
+	 */
+	public function test_comment_type_exists_returns_false_for_non_string(): void {
+		$this->assertFalse( comment_type_exists( null ) );
+		$this->assertFalse( comment_type_exists( array( 'comment' ) ) );
+		$this->assertFalse( comment_type_exists( 1 ) );
+	}
+
+	/**
 	 * @ticket 35214
 	 *
 	 * @covers ::get_comment_types
@@ -607,6 +620,67 @@ class Tests_Comment_Types extends WP_UnitTestCase {
 		register_comment_type( 'foo', array( 'label' => 'Foos' ) );
 
 		$this->assertSame( 'Foos', $this->get_registered_comment_type( 'foo' )->labels->name );
+	}
+
+	/**
+	 * A non-string label falls back to its default instead of failing the typed `$label` property.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_labels
+	 * @covers WP_Comment_Type::set_props
+	 *
+	 * @dataProvider data_non_string_label_names
+	 *
+	 * @param mixed $name Value passed as the `name` label.
+	 */
+	public function test_non_string_label_name_falls_back_to_default( $name ): void {
+		register_comment_type( 'foo', array( 'labels' => array( 'name' => $name ) ) );
+
+		$comment_type = $this->get_registered_comment_type( 'foo' );
+
+		$this->assertSame( 'Comments', $comment_type->label );
+		$this->assertSame( 'Comments', $comment_type->labels->name );
+	}
+
+	/**
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_labels
+	 * @covers WP_Comment_Type::set_props
+	 *
+	 * @dataProvider data_non_string_label_names
+	 *
+	 * @param mixed $name Value the labels filter sets as the `name` label.
+	 */
+	public function test_comment_type_labels_filter_non_string_name_falls_back( $name ): void {
+		add_filter(
+			'comment_type_labels_foo',
+			static function ( stdClass $labels ) use ( $name ): stdClass {
+				$labels->name = $name;
+				return $labels;
+			}
+		);
+
+		register_comment_type( 'foo', array( 'label' => 'Foos' ) );
+
+		$comment_type = $this->get_registered_comment_type( 'foo' );
+
+		$this->assertSame( 'Foos', $comment_type->label );
+		$this->assertSame( 'Foos', $comment_type->labels->name );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{ mixed }>
+	 */
+	public function data_non_string_label_names(): array {
+		return array(
+			'null'  => array( null ),
+			'array' => array( array( 'Foos' ) ),
+			'int'   => array( 5 ),
+		);
 	}
 
 	/**
