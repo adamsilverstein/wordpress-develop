@@ -683,7 +683,7 @@ function comment_type_exists( $comment_type ): bool {
  * @since 7.3.0
  *
  * @param WP_Comment_Type $comment_type_object Comment type object.
- * @return object {
+ * @return stdClass {
  *     Comment type labels object.
  *
  *     @type string $name          General name for the comment type, usually plural. The same as and
@@ -2050,7 +2050,7 @@ function wp_check_comment_disallowed_list( $author, $email, $url, $comment, $use
  *
  * @param int $post_id Optional. Restrict the comment counts to the given post. Default 0, which indicates that
  *                     comment counts for the whole site will be retrieved.
- * @return object {
+ * @return stdClass {
  *     The number of comments keyed by their status.
  *
  *     @type int $approved       The number of approved comments.
