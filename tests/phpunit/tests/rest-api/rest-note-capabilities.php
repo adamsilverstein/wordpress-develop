@@ -171,6 +171,11 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 
 		$note_id = $this->make_note( self::$author_id, self::$admin_post_id );
 
+		// The requirement lives in map_meta_cap(), so every caller gets it, not only REST.
+		$this->assertFalse( user_can( self::$author_id, 'edit_comment', $note_id ) );
+		$this->assertFalse( user_can( self::$author_id, 'edit_note', $note_id ) );
+		$this->assertFalse( user_can( self::$author_id, 'delete_comment', $note_id ) );
+
 		$this->assertErrorResponse( 'rest_cannot_edit', $this->dispatch_update( $note_id ), 403 );
 		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_delete( $note_id ), 403 );
 	}

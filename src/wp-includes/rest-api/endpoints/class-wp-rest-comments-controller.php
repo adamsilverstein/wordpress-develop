@@ -2547,7 +2547,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		 * to the note's post rather than the moderate_comments capability.
 		 */
 		if ( in_array( strtolower( $comment->comment_type ), array( 'note', 'reaction' ), true ) ) {
-			return $this->check_note_post_permission( $comment ) && current_user_can( 'edit_comment', $comment->comment_ID );
+			return current_user_can( 'edit_comment', $comment->comment_ID );
 		}
 
 		// Resolves to the type's own moderation primitive, or `moderate_comments` for the default model.
@@ -2577,7 +2577,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 
 		// Notes and their reactions are editorial content, which moderators have no say over.
 		if ( in_array( strtolower( $comment->comment_type ), array( 'note', 'reaction' ), true ) ) {
-			return $this->check_note_post_permission( $comment ) && current_user_can( 'delete_comment', $comment->comment_ID );
+			return current_user_can( 'delete_comment', $comment->comment_ID );
 		}
 
 		if ( current_user_can( 'moderate_comment', $comment->comment_ID ) ) {
@@ -2590,8 +2590,9 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	/**
 	 * Checks if the current user can edit the post a note or reaction sits on.
 	 *
-	 * The note and reaction capabilities do not consult the parent post, so it
-	 * is checked here. An orphaned note falls back to `edit_posts`.
+	 * This is what reading a note takes. Changing one goes through the
+	 * `edit_comment` and `delete_comment` meta capabilities, which also require
+	 * it. An orphaned note falls back to `edit_posts`.
 	 *
 	 * @since 7.3.0
 	 *
