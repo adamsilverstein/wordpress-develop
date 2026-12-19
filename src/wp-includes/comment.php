@@ -690,7 +690,7 @@ function comment_type_exists( $comment_type ): bool {
  * @since 7.3.0
  *
  * @param WP_Comment_Type $comment_type_object Comment type object.
- * @return object {
+ * @return stdClass {
  *     Comment type labels object.
  *
  *     @type string $name          General name for the comment type, usually plural. The same as and
@@ -775,7 +775,9 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  *
  * The choice is per action: overriding only `edit_comment` gates editing by
  * the type's `edit_comments` primitive while deletion still follows the parent
- * post. The "others" axis is edit-only: there is no `delete_others_comments`.
+ * post. Editing or deleting a comment by another user, or by an anonymous
+ * author, requires the `edit_others_comments` or `delete_others_comments`
+ * primitive instead.
  *
  * Normalizes the `capability_type` property of `$args` to its array form.
  *
@@ -786,20 +788,22 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  * @return stdClass {
  *     Object with all the capabilities as member variables.
  *
- *     @type string $edit_comment         Meta capability to edit a comment of this type.
- *                                        Default 'edit_comment'.
- *     @type string $delete_comment       Meta capability to delete a comment of this type.
- *                                        Default 'delete_comment'.
- *     @type string $moderate_comment     Meta capability to moderate a comment of this type.
- *                                        Default 'moderate_comment'.
- *     @type string $edit_comments        Primitive capability to edit comments of this type.
- *                                        Default 'edit_comments'.
- *     @type string $edit_others_comments Primitive capability to edit comments of this type
- *                                        authored by other users. Default 'edit_others_comments'.
- *     @type string $delete_comments      Primitive capability to delete comments of this type.
- *                                        Default 'delete_comments'.
- *     @type string $moderate_comments    Primitive capability to moderate comments of this type.
- *                                        Default 'moderate_comments'.
+ *     @type string $edit_comment           Meta capability to edit a comment of this type.
+ *                                          Default 'edit_comment'.
+ *     @type string $delete_comment         Meta capability to delete a comment of this type.
+ *                                          Default 'delete_comment'.
+ *     @type string $moderate_comment       Meta capability to moderate a comment of this type.
+ *                                          Default 'moderate_comment'.
+ *     @type string $edit_comments          Primitive capability to edit comments of this type.
+ *                                          Default 'edit_comments'.
+ *     @type string $edit_others_comments   Primitive capability to edit comments of this type
+ *                                          authored by other users. Default 'edit_others_comments'.
+ *     @type string $delete_comments        Primitive capability to delete comments of this type.
+ *                                          Default 'delete_comments'.
+ *     @type string $delete_others_comments Primitive capability to delete comments of this type
+ *                                          authored by other users. Default 'delete_others_comments'.
+ *     @type string $moderate_comments      Primitive capability to moderate comments of this type.
+ *                                          Default 'moderate_comments'.
  * }
  */
 function get_comment_type_capabilities( $args ): stdClass {
@@ -812,14 +816,15 @@ function get_comment_type_capabilities( $args ): stdClass {
 
 	$default_capabilities = array(
 		// Meta capabilities.
-		'edit_comment'         => 'edit_' . $singular_base,
-		'delete_comment'       => 'delete_' . $singular_base,
-		'moderate_comment'     => 'moderate_' . $singular_base,
+		'edit_comment'           => 'edit_' . $singular_base,
+		'delete_comment'         => 'delete_' . $singular_base,
+		'moderate_comment'       => 'moderate_' . $singular_base,
 		// Primitive capabilities.
-		'edit_comments'        => 'edit_' . $plural_base,
-		'edit_others_comments' => 'edit_others_' . $plural_base,
-		'delete_comments'      => 'delete_' . $plural_base,
-		'moderate_comments'    => 'moderate_' . $plural_base,
+		'edit_comments'          => 'edit_' . $plural_base,
+		'edit_others_comments'   => 'edit_others_' . $plural_base,
+		'delete_comments'        => 'delete_' . $plural_base,
+		'delete_others_comments' => 'delete_others_' . $plural_base,
+		'moderate_comments'      => 'moderate_' . $plural_base,
 	);
 
 	$capabilities = array_merge( $default_capabilities, $args->capabilities );
@@ -2104,7 +2109,7 @@ function wp_check_comment_disallowed_list( $author, $email, $url, $comment, $use
  *
  * @param int $post_id Optional. Restrict the comment counts to the given post. Default 0, which indicates that
  *                     comment counts for the whole site will be retrieved.
- * @return object {
+ * @return stdClass {
  *     The number of comments keyed by their status.
  *
  *     @type int $approved       The number of approved comments.

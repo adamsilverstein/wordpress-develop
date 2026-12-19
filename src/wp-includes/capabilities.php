@@ -604,12 +604,15 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 				} else {
 					$caps = map_meta_cap( 'edit_posts', $user_id );
 				}
-			} elseif ( 'delete_comment' === $cap ) {
-				$caps[] = $comment_type->cap->delete_comments;
-			} elseif ( $comment->user_id && (int) $comment->user_id === (int) $user_id ) {
-				$caps[] = $comment_type->cap->edit_comments;
 			} else {
-				$caps[] = $comment_type->cap->edit_others_comments;
+				// An anonymous comment has no owner, so it always takes the "others" primitive.
+				$is_own = $comment->user_id && (int) $comment->user_id === (int) $user_id;
+
+				if ( 'delete_comment' === $cap ) {
+					$caps[] = $is_own ? $comment_type->cap->delete_comments : $comment_type->cap->delete_others_comments;
+				} else {
+					$caps[] = $is_own ? $comment_type->cap->edit_comments : $comment_type->cap->edit_others_comments;
+				}
 			}
 			break;
 		case 'unfiltered_upload':
