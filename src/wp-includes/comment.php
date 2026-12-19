@@ -775,7 +775,9 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  *
  * The choice is per action: overriding only `edit_comment` gates editing by
  * the type's `edit_comments` primitive while deletion still follows the parent
- * post. The "others" axis is edit-only: there is no `delete_others_comments`.
+ * post. Editing or deleting a comment by another user, or by an anonymous
+ * author, requires the `edit_others_comments` or `delete_others_comments`
+ * primitive instead.
  *
  * Normalizes the `capability_type` property of `$args` to its array form.
  *

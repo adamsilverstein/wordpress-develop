@@ -167,14 +167,41 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 	/**
 	 * @ticket 35214
 	 */
-	public function test_independent_type_delete_requires_its_own_primitive(): void {
-		$review_id = $this->make_comment( 'review' );
+	public function test_independent_type_delete_distinguishes_own_and_others(): void {
+		$author = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$author->add_cap( 'delete_reviews' );
 
+		$own_review    = $this->make_comment( 'review', $author->ID );
+		$others_review = $this->make_comment( 'review', self::$admin_id );
+
+		// delete_reviews grants deleting one's own review comments only.
+		$this->assertTrue( user_can( $author->ID, 'delete_comment', $own_review ) );
+		$this->assertFalse( user_can( $author->ID, 'delete_comment', $others_review ) );
+		$this->assertFalse( user_can( self::$subscriber_id, 'delete_comment', $own_review ) );
+
+		// delete_others_reviews grants deleting any review comment.
 		$deleter = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
-		$deleter->add_cap( 'delete_reviews' );
+		$deleter->add_cap( 'delete_others_reviews' );
 
-		$this->assertTrue( user_can( $deleter->ID, 'delete_comment', $review_id ) );
-		$this->assertFalse( user_can( self::$subscriber_id, 'delete_comment', $review_id ) );
+		$this->assertTrue( user_can( $deleter->ID, 'delete_comment', $others_review ) );
+	}
+
+	/**
+	 * An anonymous comment has no owner, so deleting it always takes the "others" primitive.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_independent_type_anonymous_comment_delete_requires_others_primitive(): void {
+		$anon_review = $this->make_comment( 'review' );
+
+		$author = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$author->add_cap( 'delete_reviews' );
+
+		$this->assertFalse( user_can( $author->ID, 'delete_comment', $anon_review ) );
+
+		$author->add_cap( 'delete_others_reviews' );
+
+		$this->assertTrue( user_can( $author->ID, 'delete_comment', $anon_review ) );
 	}
 
 	/**
@@ -213,7 +240,7 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 
 		$power_user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
 		$power_user->add_cap( 'edit_others_reviews' );
-		$power_user->add_cap( 'delete_reviews' );
+		$power_user->add_cap( 'delete_others_reviews' );
 		$power_user->add_cap( 'moderate_reviews' );
 
 		$this->assertTrue( user_can( $power_user->ID, 'edit_comment', $orphan_review ) );
