@@ -368,20 +368,35 @@ function create_initial_comment_types(): void {
 			),
 		),
 		'note'      => array(
-			'label'    => _x( 'Notes', 'comment type general name' ),
-			'labels'   => array(
+			'label'        => _x( 'Notes', 'comment type general name' ),
+			'labels'       => array(
 				'singular_name' => _x( 'Note', 'comment type singular name' ),
 			),
-			'public'   => false,
-			'internal' => true,
+			'public'       => false,
+			'internal'     => true,
+			// A user changes their own notes; changing someone else's takes `edit_others_posts`.
+			'capabilities' => array(
+				'edit_comment'           => 'edit_note',
+				'delete_comment'         => 'delete_note',
+				'edit_comments'          => 'edit_posts',
+				'edit_others_comments'   => 'edit_others_posts',
+				'delete_comments'        => 'edit_posts',
+				'delete_others_comments' => 'edit_others_posts',
+			),
 		),
 		'reaction'  => array(
-			'label'    => _x( 'Reactions', 'comment type general name' ),
-			'labels'   => array(
+			'label'        => _x( 'Reactions', 'comment type general name' ),
+			'labels'       => array(
 				'singular_name' => _x( 'Reaction', 'comment type singular name' ),
 			),
-			'public'   => false,
-			'internal' => true,
+			'public'       => false,
+			'internal'     => true,
+			// A reaction speaks for its author, so nobody else can remove it.
+			'capabilities' => array(
+				'delete_comment'         => 'delete_reaction',
+				'delete_comments'        => 'edit_posts',
+				'delete_others_comments' => 'do_not_allow',
+			),
 		),
 	);
 
