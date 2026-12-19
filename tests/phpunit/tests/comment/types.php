@@ -785,14 +785,15 @@ class Tests_Comment_Types extends WP_UnitTestCase {
 
 		$expected = array(
 			// Meta capabilities.
-			'edit_comment'         => 'edit_review',
-			'delete_comment'       => 'delete_review',
-			'moderate_comment'     => 'moderate_review',
+			'edit_comment'           => 'edit_review',
+			'delete_comment'         => 'delete_review',
+			'moderate_comment'       => 'moderate_review',
 			// Primitive capabilities.
-			'edit_comments'        => 'edit_reviews',
-			'edit_others_comments' => 'edit_others_reviews',
-			'delete_comments'      => 'delete_reviews',
-			'moderate_comments'    => 'moderate_reviews',
+			'edit_comments'          => 'edit_reviews',
+			'edit_others_comments'   => 'edit_others_reviews',
+			'delete_comments'        => 'delete_reviews',
+			'delete_others_comments' => 'delete_others_reviews',
+			'moderate_comments'      => 'moderate_reviews',
 		);
 
 		$this->assertSame( $expected, (array) $caps );
@@ -819,6 +820,7 @@ class Tests_Comment_Types extends WP_UnitTestCase {
 		// Explicit plural base drives the primitive capabilities.
 		$this->assertSame( 'edit_stories', $caps->edit_comments );
 		$this->assertSame( 'delete_stories', $caps->delete_comments );
+		$this->assertSame( 'delete_others_stories', $caps->delete_others_comments );
 		$this->assertSame( 'moderate_stories', $caps->moderate_comments );
 	}
 
