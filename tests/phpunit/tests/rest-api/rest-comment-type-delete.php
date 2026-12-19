@@ -1,0 +1,199 @@
+<?php
+/**
+ * Integration tests for per-comment-type deletion in the REST comments controller.
+ *
+ * @group restapi
+ * @group comment
+ * @group capabilities
+ *
+ * @covers WP_REST_Comments_Controller::check_delete_permission
+ * @covers WP_REST_Comments_Controller::delete_item_permissions_check
+ */
+class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
+
+	/**
+	 * Post the comments are attached to, written by the author user.
+	 *
+	 * @var int
+	 */
+	protected static int $post_id;
+
+	/**
+	 * Author of the shared post: can edit it, but has no `moderate_comments`.
+	 *
+	 * @var int
+	 */
+	protected static int $author_id;
+
+	/**
+	 * User with the `review` type's `delete_reviews` primitive only.
+	 *
+	 * @var int
+	 */
+	protected static int $review_author_id;
+
+	/**
+	 * User with the `review` type's `delete_others_reviews` primitive only.
+	 *
+	 * @var int
+	 */
+	protected static int $review_deleter_id;
+
+	/**
+	 * User with the `review` type's `edit_others_reviews` primitive only.
+	 *
+	 * @var int
+	 */
+	protected static int $review_editor_id;
+
+	/**
+	 * User with the `review` type's `moderate_reviews` primitive only.
+	 *
+	 * @var int
+	 */
+	protected static int $review_moderator_id;
+
+	public static function wpSetUpBeforeClass( WP_UnitTest_Factory $factory ): void {
+		self::$author_id = $factory->user->create( array( 'role' => 'author' ) );
+		self::$post_id   = $factory->post->create( array( 'post_author' => self::$author_id ) );
+
+		self::$review_author_id    = self::create_user_with_cap( $factory, 'delete_reviews' );
+		self::$review_deleter_id   = self::create_user_with_cap( $factory, 'delete_others_reviews' );
+		self::$review_editor_id    = self::create_user_with_cap( $factory, 'edit_others_reviews' );
+		self::$review_moderator_id = self::create_user_with_cap( $factory, 'moderate_reviews' );
+	}
+
+	/**
+	 * Creates a subscriber holding a single extra capability.
+	 *
+	 * @param WP_UnitTest_Factory $factory    Factory instance.
+	 * @param string              $capability Capability to grant.
+	 * @return int The new user ID.
+	 */
+	private static function create_user_with_cap( WP_UnitTest_Factory $factory, string $capability ): int {
+		$user = $factory->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$user->add_cap( $capability );
+
+		return $user->ID;
+	}
+
+	public function set_up(): void {
+		parent::set_up();
+
+		// A comment type with an independent capability model.
+		register_comment_type( 'review', array( 'capability_type' => 'review' ) );
+	}
+
+	/**
+	 * Creates a comment of the given type on the shared post.
+	 *
+	 * @param string $comment_type Comment type slug.
+	 * @param int    $user_id      Optional. Comment author. Default 0 (anonymous).
+	 * @return int The new comment ID.
+	 */
+	private function make_comment( string $comment_type, int $user_id = 0 ): int {
+		return self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_type'     => $comment_type,
+				'comment_approved' => '1',
+				'user_id'          => $user_id,
+			)
+		);
+	}
+
+	/**
+	 * Dispatches a REST request to force-delete a comment.
+	 *
+	 * @param int $comment_id Comment to delete.
+	 * @return WP_REST_Response
+	 */
+	private function dispatch_delete( int $comment_id ): WP_REST_Response {
+		$request = new WP_REST_Request( 'DELETE', '/wp/v2/comments/' . $comment_id );
+		$request->set_param( 'force', true );
+
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_review_author_can_delete_own_review(): void {
+		wp_set_current_user( self::$review_author_id );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'review', self::$review_author_id ) );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_review_author_cannot_delete_another_users_review(): void {
+		wp_set_current_user( self::$review_author_id );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'review', self::$author_id ) );
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_review_deleter_can_delete_another_users_review(): void {
+		wp_set_current_user( self::$review_deleter_id );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'review', self::$author_id ) );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * Being able to edit a comment of an independent type does not allow deleting it.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_review_editor_cannot_delete_review(): void {
+		wp_set_current_user( self::$review_editor_id );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'review', self::$author_id ) );
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_review_moderator_can_delete_review(): void {
+		wp_set_current_user( self::$review_moderator_id );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'review', self::$author_id ) );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * The default model is unchanged: editing the parent post is enough to delete
+	 * a comment on it, without `moderate_comments`.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_post_author_can_delete_default_comment_on_own_post(): void {
+		wp_set_current_user( self::$author_id );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'comment' ) );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_type_delete_capability_grants_nothing_on_default_comment(): void {
+		wp_set_current_user( self::$review_deleter_id );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'comment' ) );
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
+	}
+}

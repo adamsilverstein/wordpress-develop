@@ -1398,6 +1398,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Checks if a given request has access to delete a comment.
 	 *
 	 * @since 4.7.0
+	 * @since 7.3.0 Deleting is gated by the `delete_comment` meta capability.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return true|WP_Error True if the request has access to delete the item, error object otherwise.
@@ -1408,7 +1409,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return $comment;
 		}
 
-		if ( ! $this->check_edit_permission( $comment ) ) {
+		if ( ! $this->check_delete_permission( $comment ) ) {
 			return new WP_Error(
 				'rest_cannot_delete',
 				__( 'Sorry, you are not allowed to delete this comment.' ),
@@ -1780,7 +1781,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 
 		$rels = array();
 
-		if ( 'trash' !== $comment->comment_approved && $this->check_edit_permission( $comment ) ) {
+		if ( 'trash' !== $comment->comment_approved && $this->check_delete_permission( $comment ) ) {
 			/** This filter is documented in wp-includes/rest-api/endpoints/class-wp-rest-comments-controller.php */
 			if ( apply_filters( 'rest_comment_trashable', ( EMPTY_TRASH_DAYS > 0 ), $comment ) ) {
 				$rels[] = 'https://api.w.org/action-trash';
@@ -2528,13 +2529,14 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	}
 
 	/**
-	 * Checks if a comment can be edited or deleted.
+	 * Checks if a comment can be edited.
 	 *
 	 * @since 4.7.0
 	 * @since 7.3.0 Moderators are checked with the `moderate_comment` meta capability.
+	 *              Deleting is checked by check_delete_permission().
 	 *
 	 * @param WP_Comment $comment Comment object.
-	 * @return bool Whether the comment can be edited or deleted.
+	 * @return bool Whether the comment can be edited.
 	 */
 	protected function check_edit_permission( $comment ) {
 		if ( 0 === (int) get_current_user_id() ) {
@@ -2555,6 +2557,35 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		return current_user_can( 'edit_comment', $comment->comment_ID );
+	}
+
+	/**
+	 * Checks if a comment can be deleted.
+	 *
+	 * On the default capability model `delete_comment` maps like `edit_comment`,
+	 * so this matches check_edit_permission(). A comment type with its own
+	 * capabilities is gated by its delete primitives instead.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment $comment Comment object.
+	 * @return bool Whether the comment can be deleted.
+	 */
+	protected function check_delete_permission( $comment ) {
+		if ( 0 === (int) get_current_user_id() ) {
+			return false;
+		}
+
+		// Notes and their reactions are editorial content, which moderators have no say over.
+		if ( in_array( strtolower( $comment->comment_type ), array( 'note', 'reaction' ), true ) ) {
+			return current_user_can( 'delete_comment', $comment->comment_ID );
+		}
+
+		if ( current_user_can( 'moderate_comment', $comment->comment_ID ) ) {
+			return true;
+		}
+
+		return current_user_can( 'delete_comment', $comment->comment_ID );
 	}
 
 	/**
