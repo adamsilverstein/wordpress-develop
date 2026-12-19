@@ -490,9 +490,12 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return $comment;
 		}
 
-		// Match check_edit_permission(): notes and reactions need `edit_comment`, other types `moderate_comment`.
-		$edit_cap = in_array( $comment->comment_type, array( 'note', 'reaction' ), true ) ? array( 'edit_comment', $comment->comment_ID ) : array( 'moderate_comment', $comment->comment_ID );
-		if ( ! empty( $request['context'] ) && 'edit' === $request['context'] && ! current_user_can( ...$edit_cap ) ) {
+		// Notes and reactions are readable by anyone who can edit their post, other types by their moderators.
+		$can_edit_context = in_array( $comment->comment_type, array( 'note', 'reaction' ), true )
+			? $this->check_note_post_permission( $comment )
+			: current_user_can( 'moderate_comment', $comment->comment_ID );
+
+		if ( ! empty( $request['context'] ) && 'edit' === $request['context'] && ! $can_edit_context ) {
 			return new WP_Error(
 				'rest_forbidden_context',
 				__( 'Sorry, you are not allowed to edit comments.' ),
@@ -1178,7 +1181,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			);
 		}
 
-		if ( ! $this->check_edit_permission( $comment ) ) {
+		if ( ! $this->check_edit_permission( $comment ) && ! $this->is_note_resolution_request( $comment, $request ) ) {
 			return new WP_Error(
 				'rest_cannot_edit',
 				__( 'Sorry, you are not allowed to edit this comment.' ),
@@ -1418,15 +1421,6 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		if ( 'reaction' === strtolower( $comment->comment_type ) ) {
-			// A reaction speaks for its author, so only they can remove it.
-			if ( get_current_user_id() !== (int) $comment->user_id ) {
-				return new WP_Error(
-					'rest_cannot_delete',
-					__( 'Sorry, you can only remove your own reactions.' ),
-					array( 'status' => rest_authorization_required_code() )
-				);
-			}
-
 			// Reactions on a resolved thread are frozen, like adding new ones.
 			$note = get_comment( $comment->comment_parent );
 			if ( $note instanceof WP_Comment && $this->is_thread_resolved( $note ) ) {
@@ -2525,6 +2519,11 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return true;
 		}
 
+		// Reading a note takes edit access to its post, not permission to change the note.
+		if ( in_array( $comment->comment_type, array( 'note', 'reaction' ), true ) ) {
+			return $this->check_note_post_permission( $comment );
+		}
+
 		return current_user_can( 'edit_comment', $comment->comment_ID );
 	}
 
@@ -2586,6 +2585,56 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		return current_user_can( 'delete_comment', $comment->comment_ID );
+	}
+
+	/**
+	 * Checks if the current user can edit the post a note or reaction sits on.
+	 *
+	 * This is what reading a note takes. Changing one goes through the
+	 * `edit_comment` and `delete_comment` meta capabilities, which also require
+	 * it. An orphaned note falls back to `edit_posts`.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment $comment Note or reaction comment object.
+	 * @return bool Whether the current user can edit the comment's post.
+	 */
+	protected function check_note_post_permission( $comment ) {
+		$post = get_post( (int) $comment->comment_post_ID );
+
+		return $post ? current_user_can( 'edit_post', $post->ID ) : current_user_can( 'edit_posts' );
+	}
+
+	/**
+	 * Checks if a request only resolves or reopens a note the current user may act on.
+	 *
+	 * Anyone who can edit the post can resolve or reopen a thread on it, even
+	 * when the note itself belongs to somebody else.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment      $comment Comment object.
+	 * @param WP_REST_Request $request Full details about the request.
+	 * @return bool Whether the request is a permitted resolve or reopen.
+	 */
+	protected function is_note_resolution_request( $comment, $request ) {
+		if ( 'note' !== $comment->comment_type || ! $this->check_note_post_permission( $comment ) ) {
+			return false;
+		}
+
+		if ( ! in_array( $request['status'], array( 'approved', 'approve', '1', 'hold', '0', 'unapproved' ), true ) ) {
+			return false;
+		}
+
+		$schema = $this->get_item_schema();
+
+		foreach ( array_keys( (array) $schema['properties'] ) as $property ) {
+			if ( 'status' !== $property && 'id' !== $property && isset( $request[ $property ] ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**

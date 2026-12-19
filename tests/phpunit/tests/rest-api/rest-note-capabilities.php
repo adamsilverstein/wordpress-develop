@@ -1,0 +1,261 @@
+<?php
+/**
+ * Integration tests for the note and reaction capability models.
+ *
+ * @group restapi
+ * @group comment
+ * @group capabilities
+ * @group notes
+ *
+ * @covers ::create_initial_comment_types
+ * @covers WP_REST_Comments_Controller::check_edit_permission
+ * @covers WP_REST_Comments_Controller::check_delete_permission
+ */
+class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
+
+	/**
+	 * Post the notes are attached to, written by the author user.
+	 *
+	 * @var int
+	 */
+	protected static int $post_id;
+
+	/**
+	 * Post written by the administrator, which the author cannot edit.
+	 *
+	 * @var int
+	 */
+	protected static int $admin_post_id;
+
+	/**
+	 * @var int
+	 */
+	protected static int $admin_id;
+
+	/**
+	 * @var int
+	 */
+	protected static int $editor_id;
+
+	/**
+	 * @var int
+	 */
+	protected static int $author_id;
+
+	public static function wpSetUpBeforeClass( WP_UnitTest_Factory $factory ): void {
+		self::$admin_id      = $factory->user->create( array( 'role' => 'administrator' ) );
+		self::$editor_id     = $factory->user->create( array( 'role' => 'editor' ) );
+		self::$author_id     = $factory->user->create( array( 'role' => 'author' ) );
+		self::$post_id       = $factory->post->create( array( 'post_author' => self::$author_id ) );
+		self::$admin_post_id = $factory->post->create( array( 'post_author' => self::$admin_id ) );
+	}
+
+	/**
+	 * Creates an open note.
+	 *
+	 * @param int      $user_id Note author.
+	 * @param int|null $post_id Optional. Post to attach the note to. Default null (the author's post).
+	 * @return int The new comment ID.
+	 */
+	private function make_note( int $user_id, ?int $post_id = null ): int {
+		return self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => $post_id ?? self::$post_id,
+				'comment_type'     => 'note',
+				'comment_approved' => '0',
+				'user_id'          => $user_id,
+			)
+		);
+	}
+
+	/**
+	 * Creates a reaction to a new open note on the author's post.
+	 *
+	 * @param int $user_id Reaction author.
+	 * @return int The new comment ID.
+	 */
+	private function make_reaction( int $user_id ): int {
+		return self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_type'     => 'reaction',
+				'comment_parent'   => $this->make_note( self::$author_id ),
+				'comment_approved' => '1',
+				'comment_content'  => '2764',
+				'user_id'          => $user_id,
+			)
+		);
+	}
+
+	/**
+	 * Dispatches a REST request to update a comment's content.
+	 *
+	 * @param int $comment_id Comment to update.
+	 * @return WP_REST_Response
+	 */
+	private function dispatch_update( int $comment_id ): WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/wp/v2/comments/' . $comment_id );
+		$request->set_param( 'content', 'Updated content' );
+
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * Dispatches a REST request to force-delete a comment.
+	 *
+	 * @param int $comment_id Comment to delete.
+	 * @return WP_REST_Response
+	 */
+	private function dispatch_delete( int $comment_id ): WP_REST_Response {
+		$request = new WP_REST_Request( 'DELETE', '/wp/v2/comments/' . $comment_id );
+		$request->set_param( 'force', true );
+
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_author_can_update_and_delete_own_note_on_own_post(): void {
+		wp_set_current_user( self::$author_id );
+
+		$note_id = $this->make_note( self::$author_id );
+
+		$this->assertSame( 200, $this->dispatch_update( $note_id )->get_status() );
+		$this->assertSame( 200, $this->dispatch_delete( $note_id )->get_status() );
+	}
+
+	/**
+	 * An author cannot change another user's note, even on their own post.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_author_cannot_update_another_users_note_on_own_post(): void {
+		wp_set_current_user( self::$author_id );
+
+		$response = $this->dispatch_update( $this->make_note( self::$admin_id ) );
+
+		$this->assertErrorResponse( 'rest_cannot_edit', $response, 403 );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_author_cannot_delete_another_users_note_on_own_post(): void {
+		wp_set_current_user( self::$author_id );
+
+		$response = $this->dispatch_delete( $this->make_note( self::$admin_id ) );
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_editor_can_update_and_delete_another_users_note(): void {
+		wp_set_current_user( self::$editor_id );
+
+		$note_id = $this->make_note( self::$author_id );
+
+		$this->assertSame( 200, $this->dispatch_update( $note_id )->get_status() );
+		$this->assertSame( 200, $this->dispatch_delete( $note_id )->get_status() );
+	}
+
+	/**
+	 * Owning a note is not enough: the user must still be able to edit its post.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_author_cannot_change_own_note_on_a_post_they_cannot_edit(): void {
+		wp_set_current_user( self::$author_id );
+
+		$note_id = $this->make_note( self::$author_id, self::$admin_post_id );
+
+		// The requirement lives in map_meta_cap(), so every caller gets it, not only REST.
+		$this->assertFalse( user_can( self::$author_id, 'edit_comment', $note_id ) );
+		$this->assertFalse( user_can( self::$author_id, 'edit_note', $note_id ) );
+		$this->assertFalse( user_can( self::$author_id, 'delete_comment', $note_id ) );
+
+		$this->assertErrorResponse( 'rest_cannot_edit', $this->dispatch_update( $note_id ), 403 );
+		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_delete( $note_id ), 403 );
+	}
+
+	/**
+	 * Resolving a thread stays open to anyone who can edit the post.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_author_can_resolve_and_reopen_another_users_note_on_own_post(): void {
+		wp_set_current_user( self::$author_id );
+
+		$note_id = $this->make_note( self::$admin_id );
+
+		foreach ( array( 'approved', 'hold' ) as $status ) {
+			$request = new WP_REST_Request( 'POST', '/wp/v2/comments/' . $note_id );
+			$request->set_param( 'status', $status );
+
+			$response = rest_get_server()->dispatch( $request );
+
+			$this->assertSame( 200, $response->get_status(), "Setting the status to {$status} should be allowed." );
+			$data = $response->get_data();
+			$this->assertIsArray( $data );
+			$this->assertSame( $status, $data['status'] );
+		}
+	}
+
+	/**
+	 * A status change cannot carry an edit, or trash the note, on someone else's note.
+	 *
+	 * @ticket 66734
+	 *
+	 * @testWith [{"status": "approved", "content": "Rewritten"}]
+	 *           [{"status": "trash"}]
+	 *
+	 * @param array<string, string> $params Request parameters.
+	 */
+	public function test_author_cannot_use_a_status_change_to_alter_another_users_note( array $params ): void {
+		wp_set_current_user( self::$author_id );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/comments/' . $this->make_note( self::$admin_id ) );
+		foreach ( $params as $key => $value ) {
+			$request->set_param( $key, $value );
+		}
+
+		$this->assertErrorResponse( 'rest_cannot_edit', rest_get_server()->dispatch( $request ), 403 );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_only_the_reactor_can_delete_a_reaction(): void {
+		$reaction_id = $this->make_reaction( self::$author_id );
+
+		$this->assertFalse( user_can( self::$admin_id, 'delete_comment', $reaction_id ) );
+		$this->assertTrue( user_can( self::$author_id, 'delete_comment', $reaction_id ) );
+
+		wp_set_current_user( self::$admin_id );
+		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_delete( $reaction_id ), 403 );
+
+		wp_set_current_user( self::$author_id );
+		$this->assertSame( 200, $this->dispatch_delete( $reaction_id )->get_status() );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_note_and_reaction_declare_their_own_meta_capabilities(): void {
+		$note     = get_comment_type_object( 'note' );
+		$reaction = get_comment_type_object( 'reaction' );
+
+		$this->assertInstanceOf( WP_Comment_Type::class, $note );
+		$this->assertInstanceOf( WP_Comment_Type::class, $reaction );
+
+		$this->assertSame( 'edit_note', $note->cap->edit_comment );
+		$this->assertSame( 'delete_note', $note->cap->delete_comment );
+		$this->assertSame( 'delete_reaction', $reaction->cap->delete_comment );
+
+		// Moderation stays on the default model for both.
+		$this->assertSame( 'moderate_comment', $note->cap->moderate_comment );
+		$this->assertSame( 'moderate_comment', $reaction->cap->moderate_comment );
+	}
+}

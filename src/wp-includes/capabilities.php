@@ -613,6 +613,15 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 				} else {
 					$caps[] = $is_own ? $comment_type->cap->edit_comments : $comment_type->cap->edit_others_comments;
 				}
+
+				// A note or reaction sits on a post, so changing one also takes edit access to that post.
+				if ( in_array( $comment->comment_type, array( 'note', 'reaction' ), true ) ) {
+					$post = get_post( (int) $comment->comment_post_ID );
+					$caps = array_merge(
+						$caps,
+						$post ? map_meta_cap( 'edit_post', $user_id, $post->ID ) : map_meta_cap( 'edit_posts', $user_id )
+					);
+				}
 			}
 			break;
 		case 'unfiltered_upload':
