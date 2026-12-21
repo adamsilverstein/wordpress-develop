@@ -577,20 +577,36 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 				break;
 			}
 
-			$comment_type = get_comment_type_object( $comment->comment_type );
+			// Registered keys are lowercase; match a stored type regardless of case.
+			$comment_type = get_comment_type_object( strtolower( $comment->comment_type ) );
 
-			// Unregistered and default-model types fall back to `moderate_comments`.
+			/*
+			 * Unregistered and default-model types fall back to `moderate_comments`.
+			 * The `cap` object is public, so deny a non-string or empty primitive.
+			 */
 			if ( 'moderate_comment' === $cap ) {
-				$caps[] = $comment_type ? $comment_type->cap->moderate_comments : 'moderate_comments';
+				$primitive = $comment_type ? $comment_type->cap->moderate_comments : 'moderate_comments';
+				$caps[]    = is_string( $primitive ) && '' !== $primitive ? $primitive : 'do_not_allow';
 				break;
 			}
 
+			if ( 'delete_comment' === $cap ) {
+				$own_cap    = 'delete_comments';
+				$others_cap = 'delete_others_comments';
+			} else {
+				$own_cap    = 'edit_comments';
+				$others_cap = 'edit_others_comments';
+			}
+
 			/*
-			 * A type that overrides this meta capability is gated by its own plural
-			 * primitives, without consulting the parent post. Otherwise permission
-			 * derives from the parent post.
+			 * A type that overrides this meta capability or either of its plural
+			 * primitives is gated by those primitives, without consulting the parent
+			 * post. Otherwise permission derives from the parent post.
 			 */
-			$uses_default_model = ! $comment_type || $cap === $comment_type->cap->$cap;
+			$uses_default_model = ! $comment_type
+				|| ( $cap === $comment_type->cap->$cap
+					&& $own_cap === $comment_type->cap->$own_cap
+					&& $others_cap === $comment_type->cap->$others_cap );
 
 			if ( $uses_default_model ) {
 				$post = get_post( $comment->comment_post_ID );
@@ -608,11 +624,8 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 				// An anonymous comment has no owner, so it always takes the "others" primitive.
 				$is_own = $comment->user_id && (int) $comment->user_id === (int) $user_id;
 
-				if ( 'delete_comment' === $cap ) {
-					$caps[] = $is_own ? $comment_type->cap->delete_comments : $comment_type->cap->delete_others_comments;
-				} else {
-					$caps[] = $is_own ? $comment_type->cap->edit_comments : $comment_type->cap->edit_others_comments;
-				}
+				$primitive = $is_own ? $comment_type->cap->$own_cap : $comment_type->cap->$others_cap;
+				$caps[]    = is_string( $primitive ) && '' !== $primitive ? $primitive : 'do_not_allow';
 			}
 			break;
 		case 'unfiltered_upload':
