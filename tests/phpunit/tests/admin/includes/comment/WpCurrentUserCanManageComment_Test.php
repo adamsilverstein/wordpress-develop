@@ -54,10 +54,26 @@ class Admin_Includes_Comment_WpCurrentUserCanManageComment_Test extends WP_UnitT
 		);
 	}
 
+	/**
+	 * Registers a type that overrides only its edit primitives, not the `edit_comment` meta capability.
+	 */
+	private function register_primitive_only_edit_type(): void {
+		register_comment_type(
+			'answer',
+			array(
+				'capabilities' => array(
+					'edit_comments'        => 'edit_answers',
+					'edit_others_comments' => 'edit_others_answers',
+				),
+			)
+		);
+	}
+
 	public function tear_down(): void {
 		unregister_comment_type( 'review' );
 		unregister_comment_type( 'question' );
 		unregister_comment_type( 'vote' );
+		unregister_comment_type( 'answer' );
 
 		parent::tear_down();
 	}
@@ -325,5 +341,34 @@ class Admin_Includes_Comment_WpCurrentUserCanManageComment_Test extends WP_UnitT
 
 		$this->log_in_subscriber_with( array() );
 		$this->assertFalse( _wp_current_user_can_manage_comment( $comment, 'custom_bulk_action' ) );
+	}
+
+	/**
+	 * Overriding only the edit primitives makes the edit model independent, as in map_meta_cap().
+	 *
+	 * @ticket 35214
+	 *
+	 * @dataProvider data_moderation_actions
+	 */
+	public function test_post_author_cannot_moderate_type_with_primitive_only_edit_override( string $action ): void {
+		$this->register_primitive_only_edit_type();
+		$comment = $this->make_comment( 'answer' );
+		wp_set_current_user( self::$post_author );
+
+		$this->assertFalse( _wp_current_user_can_manage_comment( $comment, $action ) );
+	}
+
+	/**
+	 * The comment type is matched case-insensitively, as in map_meta_cap().
+	 *
+	 * @ticket 35214
+	 *
+	 * @dataProvider data_moderation_actions
+	 */
+	public function test_post_author_cannot_moderate_mixed_case_independent_type( string $action ): void {
+		$comment = $this->make_comment( 'Review' );
+		wp_set_current_user( self::$post_author );
+
+		$this->assertFalse( _wp_current_user_can_manage_comment( $comment, $action ) );
 	}
 }

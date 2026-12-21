@@ -336,13 +336,23 @@ function _wp_check_comment_target_post( WP_Comment $comment, int $post_id ) {
  */
 function _wp_current_user_can_manage_comment( WP_Comment $comment, string $action ): bool {
 	$comment_id   = (int) $comment->comment_ID;
-	$comment_type = get_comment_type_object( $comment->comment_type );
+	$comment_type = get_comment_type_object( strtolower( $comment->comment_type ) );
 
-	// Matches map_meta_cap(): the type's edit model is post based unless it overrides `edit_comment`.
-	$edit_is_post_based = ! $comment_type || 'edit_comment' === $comment_type->cap->edit_comment;
+	/*
+	 * Matches map_meta_cap(): an action is post based only while its meta capability
+	 * and both of its primitives keep their generic names.
+	 */
+	$is_post_based = static function ( string $meta_cap, string $own_cap, string $others_cap ) use ( $comment_type ): bool {
+		return ! $comment_type
+			|| ( $meta_cap === $comment_type->cap->$meta_cap
+				&& $own_cap === $comment_type->cap->$own_cap
+				&& $others_cap === $comment_type->cap->$others_cap );
+	};
+
+	$edit_is_post_based = $is_post_based( 'edit_comment', 'edit_comments', 'edit_others_comments' );
 
 	if ( in_array( $action, array( 'trash', 'untrash', 'delete' ), true ) ) {
-		if ( $edit_is_post_based && ( ! $comment_type || 'delete_comment' === $comment_type->cap->delete_comment ) ) {
+		if ( $edit_is_post_based && $is_post_based( 'delete_comment', 'delete_comments', 'delete_others_comments' ) ) {
 			return current_user_can( 'edit_comment', $comment_id );
 		}
 
