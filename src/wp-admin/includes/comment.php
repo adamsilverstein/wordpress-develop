@@ -319,6 +319,53 @@ function _wp_check_comment_target_post( WP_Comment $comment, int $post_id ) {
 }
 
 /**
+ * Checks whether the current user may moderate, trash or delete a comment from wp-admin.
+ *
+ * Default-model comment types keep the `edit_comment` check. For a type with its own
+ * capabilities, editing no longer implies the rest: moderation requires `moderate_comment`
+ * (or, while the type's edit model is post based, `edit_comment`), and trashing,
+ * restoring or deleting requires `delete_comment`.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @param WP_Comment $comment The comment being acted on.
+ * @param string     $action  One of 'approve', 'unapprove', 'spam', 'unspam', 'trash',
+ *                            'untrash' or 'delete'. Other actions use `edit_comment`.
+ * @return bool Whether the current user may perform the action.
+ */
+function _wp_current_user_can_manage_comment( WP_Comment $comment, string $action ): bool {
+	$comment_id   = (int) $comment->comment_ID;
+	$comment_type = get_comment_type_object( $comment->comment_type );
+
+	// Matches map_meta_cap(): the type's edit model is post based unless it overrides `edit_comment`.
+	$edit_is_post_based = ! $comment_type || 'edit_comment' === $comment_type->cap->edit_comment;
+
+	if ( in_array( $action, array( 'trash', 'untrash', 'delete' ), true ) ) {
+		if ( $edit_is_post_based && ( ! $comment_type || 'delete_comment' === $comment_type->cap->delete_comment ) ) {
+			return current_user_can( 'edit_comment', $comment_id );
+		}
+
+		return current_user_can( 'delete_comment', $comment_id );
+	}
+
+	if ( in_array( $action, array( 'approve', 'unapprove', 'spam', 'unspam' ), true ) ) {
+		if ( $edit_is_post_based && current_user_can( 'edit_comment', $comment_id ) ) {
+			return true;
+		}
+
+		// Default-model types are not opened up to a bare `moderate_comments`.
+		if ( ! $comment_type || ( $edit_is_post_based && 'moderate_comments' === $comment_type->cap->moderate_comments ) ) {
+			return false;
+		}
+
+		return current_user_can( 'moderate_comment', $comment_id );
+	}
+
+	return current_user_can( 'edit_comment', $comment_id );
+}
+
+/**
  * Returns a WP_Comment object based on comment ID.
  *
  * @since 2.0.0
