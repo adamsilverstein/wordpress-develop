@@ -1220,9 +1220,9 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		/*
-		 * A type with its own capabilities separates editing from moderation, so
-		 * its edit primitives must not approve, hold or spam a comment. Trashing
-		 * is gated like a delete below, as in wp-admin and XML-RPC.
+		 * A type with its own edit or moderation capabilities separates editing from
+		 * moderation, so its edit primitives must not approve, hold or spam a comment.
+		 * Trashing is gated like a delete below, as in wp-admin and XML-RPC.
 		 */
 		if (
 			isset( $request['status'] ) &&
@@ -2820,17 +2820,14 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	/**
 	 * Checks whether a comment's type takes any of the given actions out of the default capability model.
 	 *
-	 * An action is the type's own when its meta capability or either plural
-	 * primitive is renamed (`edit_comment`, `edit_comments`, `edit_others_comments`,
-	 * and the delete equivalents), or for moderation `moderate_comments`, as in
-	 * map_meta_cap(). XML-RPC applies the same rule. Notes, reactions and
-	 * unregistered types always use the default model here.
+	 * Uses the rule of map_meta_cap(), see _comment_type_uses_own_capabilities().
+	 * Notes and reactions are excluded; they are gated by their own rules.
 	 *
 	 * @since 7.3.0
 	 *
 	 * @param WP_Comment $comment Comment object.
 	 * @param string[]   $actions Optional. Any of 'edit', 'delete' and 'moderate'. Default all three.
-	 * @return bool Whether the type overrides any of the actions.
+	 * @return bool Whether the type uses its own capabilities for any of the actions.
 	 */
 	private function has_comment_type_capabilities( WP_Comment $comment, array $actions = array( 'edit', 'delete', 'moderate' ) ): bool {
 		$type = strtolower( $comment->comment_type );
@@ -2841,21 +2838,9 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 
 		$comment_type = get_comment_type_object( $type );
 
-		if ( ! $comment_type ) {
-			return false;
-		}
-
-		$action_caps = array(
-			'edit'     => array( 'edit_comment', 'edit_comments', 'edit_others_comments' ),
-			'delete'   => array( 'delete_comment', 'delete_comments', 'delete_others_comments' ),
-			'moderate' => array( 'moderate_comments' ),
-		);
-
 		foreach ( $actions as $action ) {
-			foreach ( $action_caps[ $action ] ?? array() as $cap ) {
-				if ( isset( $comment_type->cap->$cap ) && $cap !== $comment_type->cap->$cap ) {
-					return true;
-				}
+			if ( _comment_type_uses_own_capabilities( $comment_type, $action ) ) {
+				return true;
 			}
 		}
 

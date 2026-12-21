@@ -715,4 +715,69 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'publish_books', (array) $comment_type_meta_caps );
 		$this->assertTrue( user_can( self::$admin_id, 'edit_posts' ) );
 	}
+
+	/**
+	 * The shared helper applies map_meta_cap()'s rule: an action is the type's own
+	 * when its meta capability or either plural primitive is renamed, and
+	 * moderation when `moderate_comments` is renamed.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::_comment_type_uses_own_capabilities
+	 *
+	 * @dataProvider data_comment_type_uses_own_capabilities
+	 *
+	 * @param array<string, string> $capabilities Capability overrides.
+	 * @param bool[]                $expected     Expected results for edit, delete and moderate.
+	 */
+	public function test_comment_type_uses_own_capabilities( array $capabilities, array $expected ): void {
+		register_comment_type( 'rating', array( 'capabilities' => $capabilities ) );
+		$comment_type = get_comment_type_object( 'rating' );
+
+		foreach ( array_combine( array( 'edit', 'delete', 'moderate' ), $expected ) as $action => $uses_own ) {
+			$this->assertSame( $uses_own, _comment_type_uses_own_capabilities( $comment_type, $action ), "Unexpected result for '$action'." );
+		}
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{array<string, string>, array{bool, bool, bool}}>
+	 */
+	public function data_comment_type_uses_own_capabilities(): array {
+		return array(
+			'default model'              => array( array(), array( false, false, false ) ),
+			'edit meta capability'       => array( array( 'edit_comment' => 'edit_rating' ), array( true, false, false ) ),
+			'edit own primitive'         => array( array( 'edit_comments' => 'edit_ratings' ), array( true, false, false ) ),
+			'edit others primitive'      => array( array( 'edit_others_comments' => 'edit_others_ratings' ), array( true, false, false ) ),
+			'delete meta capability'     => array( array( 'delete_comment' => 'delete_rating' ), array( false, true, false ) ),
+			'delete own primitive'       => array( array( 'delete_comments' => 'delete_ratings' ), array( false, true, false ) ),
+			'delete others primitive'    => array( array( 'delete_others_comments' => 'delete_others_ratings' ), array( false, true, false ) ),
+			'moderation primitive'       => array( array( 'moderate_comments' => 'moderate_ratings' ), array( false, false, true ) ),
+			'moderation meta capability' => array( array( 'moderate_comment' => 'moderate_rating' ), array( false, false, false ) ),
+		);
+	}
+
+	/**
+	 * Unregistered types, unknown actions and a damaged `cap` object.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::_comment_type_uses_own_capabilities
+	 */
+	public function test_comment_type_uses_own_capabilities_edge_cases(): void {
+		$this->assertFalse( _comment_type_uses_own_capabilities( null, 'edit' ), 'An unregistered type uses the default model.' );
+
+		register_comment_type( 'rating' );
+		$comment_type = get_comment_type_object( 'rating' );
+
+		$this->assertFalse( _comment_type_uses_own_capabilities( $comment_type, 'publish' ), 'An unknown action is not overridden.' );
+
+		// The `cap` object is public; a missing or invalid name fails closed.
+		unset( $comment_type->cap->edit_comments );
+		$comment_type->cap->delete_comments = array( 'delete_comments' );
+
+		$this->assertTrue( _comment_type_uses_own_capabilities( $comment_type, 'edit' ) );
+		$this->assertTrue( _comment_type_uses_own_capabilities( $comment_type, 'delete' ) );
+	}
 }
