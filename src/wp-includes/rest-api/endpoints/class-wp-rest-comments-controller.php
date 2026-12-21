@@ -2595,6 +2595,9 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * so this matches check_edit_permission(). A comment type with its own
 	 * capabilities is gated by its delete primitives instead.
 	 *
+	 * Deleting no longer calls check_edit_permission(), so a subclass that
+	 * restricts deletion there must override this method as well.
+	 *
 	 * @since 7.3.0
 	 *
 	 * @param WP_Comment $comment Comment object.
