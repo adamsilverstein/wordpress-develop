@@ -380,21 +380,11 @@ function _wp_current_user_can_manage_comment( WP_Comment $comment, string $actio
 	$comment_id   = (int) $comment->comment_ID;
 	$comment_type = get_comment_type_object( strtolower( $comment->comment_type ) );
 
-	/*
-	 * Matches map_meta_cap(): an action is post based only while its meta capability
-	 * and both of its primitives keep their generic names.
-	 */
-	$is_post_based = static function ( string $meta_cap, string $own_cap, string $others_cap ) use ( $comment_type ): bool {
-		return ! $comment_type
-			|| ( $meta_cap === $comment_type->cap->$meta_cap
-				&& $own_cap === $comment_type->cap->$own_cap
-				&& $others_cap === $comment_type->cap->$others_cap );
-	};
-
-	$edit_is_post_based = $is_post_based( 'edit_comment', 'edit_comments', 'edit_others_comments' );
+	// Same rule as map_meta_cap().
+	$edit_is_post_based = ! _comment_type_uses_own_capabilities( $comment_type, 'edit' );
 
 	if ( in_array( $action, array( 'trash', 'untrash', 'delete' ), true ) ) {
-		if ( $edit_is_post_based && $is_post_based( 'delete_comment', 'delete_comments', 'delete_others_comments' ) ) {
+		if ( $edit_is_post_based && ! _comment_type_uses_own_capabilities( $comment_type, 'delete' ) ) {
 			return current_user_can( 'edit_comment', $comment_id );
 		}
 
@@ -407,7 +397,7 @@ function _wp_current_user_can_manage_comment( WP_Comment $comment, string $actio
 		}
 
 		// Default-model types are not opened up to a bare `moderate_comments`.
-		if ( ! $comment_type || ( $edit_is_post_based && 'moderate_comments' === $comment_type->cap->moderate_comments ) ) {
+		if ( ! $comment_type || ( $edit_is_post_based && ! _comment_type_uses_own_capabilities( $comment_type, 'moderate' ) ) ) {
 			return false;
 		}
 
