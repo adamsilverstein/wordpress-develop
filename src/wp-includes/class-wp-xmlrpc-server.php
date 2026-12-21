@@ -1288,11 +1288,8 @@ class wp_xmlrpc_server extends IXR_Server {
 	/**
 	 * Checks whether a comment's type takes any of the given actions out of the default capability model.
 	 *
-	 * An action is the type's own when its meta capability or either plural
-	 * primitive is renamed (`edit_comment`, `edit_comments`, `edit_others_comments`,
-	 * and the delete equivalents), or for moderation `moderate_comments`. The REST
-	 * comments controller applies the same rule. Notes, reactions and unregistered
-	 * types always use the default model here.
+	 * Uses the rule of map_meta_cap(), see _comment_type_uses_own_capabilities().
+	 * Notes and reactions are excluded, as in the REST comments controller.
 	 *
 	 * @since 7.3.0
 	 *
@@ -1309,21 +1306,9 @@ class wp_xmlrpc_server extends IXR_Server {
 
 		$comment_type = get_comment_type_object( $type );
 
-		if ( ! $comment_type ) {
-			return false;
-		}
-
-		$action_caps = array(
-			'edit'     => array( 'edit_comment', 'edit_comments', 'edit_others_comments' ),
-			'delete'   => array( 'delete_comment', 'delete_comments', 'delete_others_comments' ),
-			'moderate' => array( 'moderate_comments' ),
-		);
-
 		foreach ( $actions as $action ) {
-			foreach ( $action_caps[ $action ] ?? array() as $cap ) {
-				if ( isset( $comment_type->cap->$cap ) && $cap !== $comment_type->cap->$cap ) {
-					return true;
-				}
+			if ( _comment_type_uses_own_capabilities( $comment_type, $action ) ) {
+				return true;
 			}
 		}
 
