@@ -957,7 +957,11 @@ function wp_ajax_dim_comment() {
 		$response->send();
 	}
 
-	// `moderate_comment` resolves to the type's own moderation primitive, or `moderate_comments` for the default model.
+	/*
+	 * `moderate_comment` resolves to the type's own moderation primitive, or `moderate_comments`
+	 * for the default model. Dimming has always accepted a bare `moderate_comments` for default
+	 * comments; the Approve and Unapprove links and bulk actions keep requiring `edit_comment`.
+	 */
 	if ( ! _wp_current_user_can_manage_comment( $comment, 'approve' ) && ! current_user_can( 'moderate_comment', $comment->comment_ID ) ) {
 		wp_die( -1 );
 	}
