@@ -1017,4 +1017,102 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
 	}
+
+	/**
+	 * A comment cannot be threaded under a note or a reaction, which keeps it
+	 * out of editorial threads.
+	 *
+	 * @ticket 35214
+	 *
+	 * @dataProvider data_editorial_parent_types
+	 *
+	 * @param string $parent_type Comment type of the new parent.
+	 */
+	public function test_global_moderator_cannot_reparent_comment_under_editorial_comment( string $parent_type ): void {
+		$comment_id = $this->make_comment( 'comment' );
+		$parent_id  = $this->make_comment( $parent_type );
+		wp_set_current_user( self::$admin_id );
+
+		$response = $this->dispatch_reparent( $comment_id, $parent_id );
+
+		$this->assertErrorResponse( 'rest_comment_invalid_parent', $response, 400 );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function data_editorial_parent_types(): array {
+		return array(
+			'note'     => array( 'note' ),
+			'reaction' => array( 'reaction' ),
+		);
+	}
+
+	/**
+	 * A comment cannot be threaded under a trashed or spam comment.
+	 *
+	 * @ticket 35214
+	 *
+	 * @dataProvider data_hidden_parent_statuses
+	 *
+	 * @param string $status Status of the new parent.
+	 */
+	public function test_global_moderator_cannot_reparent_comment_under_hidden_comment( string $status ): void {
+		$comment_id = $this->make_comment( 'comment' );
+		$parent_id  = $this->make_comment( 'comment' );
+		wp_set_comment_status( $parent_id, $status );
+		wp_set_current_user( self::$admin_id );
+
+		$response = $this->dispatch_reparent( $comment_id, $parent_id );
+
+		$this->assertErrorResponse( 'rest_comment_invalid_parent', $response, 400 );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function data_hidden_parent_statuses(): array {
+		return array(
+			'trash' => array( 'trash' ),
+			'spam'  => array( 'spam' ),
+		);
+	}
+
+	/**
+	 * A comment cannot be threaded under one of its own replies, which would
+	 * leave both unreachable from the top of the thread.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_review_moderator_cannot_reparent_review_under_its_own_reply(): void {
+		$comment_id = $this->make_comment( 'review' );
+		$reply_id   = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_type'     => 'review',
+				'comment_approved' => '1',
+				'comment_parent'   => $comment_id,
+			)
+		);
+		$nested_id  = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_type'     => 'review',
+				'comment_approved' => '1',
+				'comment_parent'   => $reply_id,
+			)
+		);
+		wp_set_current_user( self::$review_moderator_id );
+
+		$response = $this->dispatch_reparent( $comment_id, $nested_id );
+
+		$this->assertErrorResponse( 'rest_comment_invalid_parent', $response, 400 );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
+	}
 }

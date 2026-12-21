@@ -1276,7 +1276,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Updates a comment.
 	 *
 	 * @since 4.7.0
-	 * @since 7.3.0 A changed parent must be a comment on the same post.
+	 * @since 7.3.0 A changed parent must be a visible comment on the same post, and not a note, a reaction or one of its own replies.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return WP_REST_Response|WP_Error Response object on success, or error object on failure.
@@ -1333,16 +1333,12 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			$post_id   = isset( $request['post'] ) ? absint( $request['post'] ) : (int) $comment->comment_post_ID;
 			$parent_id = isset( $request['parent'] ) ? absint( $request['parent'] ) : (int) $comment->comment_parent;
 
-			// A reply must stay on its parent's post, which update does not otherwise check.
+			// Update does not otherwise check the parent, so check it when it or the post changes.
 			if ( $parent_id && ( $post_id !== (int) $comment->comment_post_ID || $parent_id !== (int) $comment->comment_parent ) ) {
-				$parent = get_comment( $parent_id );
+				$parent_check = $this->check_comment_parent( (int) $id, $parent_id, $post_id );
 
-				if ( ! $parent || $parent_id === (int) $id || (int) $parent->comment_post_ID !== $post_id ) {
-					return new WP_Error(
-						'rest_comment_invalid_parent',
-						__( 'A reply must be attached to a comment on the same post.' ),
-						array( 'status' => 400 )
-					);
+				if ( is_wp_error( $parent_check ) ) {
+					return $parent_check;
 				}
 			}
 		}
@@ -2947,6 +2943,52 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 				__( 'A note reply must be attached to a note on the same post.' ),
 				array( 'status' => 400 )
 			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Checks that a comment other than a note can be threaded under a parent.
+	 *
+	 * The parent must be a visible comment on the same post that is neither a
+	 * note nor a reaction, and must not be the comment itself or one of its
+	 * replies.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param int $comment_id ID of the comment being updated.
+	 * @param int $parent_id  ID of the new parent comment.
+	 * @param int $post_id    ID of the post the comment will be on.
+	 * @return true|WP_Error True if the parent is valid, WP_Error otherwise.
+	 */
+	private function check_comment_parent( int $comment_id, int $parent_id, int $post_id ) {
+		$error = new WP_Error(
+			'rest_comment_invalid_parent',
+			__( 'A reply must be attached to a comment on the same post.' ),
+			array( 'status' => 400 )
+		);
+
+		$parent = get_comment( $parent_id );
+
+		if (
+			! $parent ||
+			(int) $parent->comment_post_ID !== $post_id ||
+			in_array( $parent->comment_type, array( 'note', 'reaction' ), true ) ||
+			in_array( $parent->comment_approved, array( 'trash', 'spam' ), true )
+		) {
+			return $error;
+		}
+
+		// Walk up from the parent to refuse the comment itself or one of its replies.
+		$visited = array();
+		while ( $parent && ! isset( $visited[ (int) $parent->comment_ID ] ) ) {
+			if ( (int) $parent->comment_ID === $comment_id ) {
+				return $error;
+			}
+
+			$visited[ (int) $parent->comment_ID ] = true;
+			$parent                               = $parent->comment_parent ? get_comment( (int) $parent->comment_parent ) : null;
 		}
 
 		return true;
