@@ -261,9 +261,11 @@ function get_approved_comments( $post_id, $args = array() ) {
  *                                       correspond to a WP_Comment object, an associative array, or a numeric array,
  *                                       respectively. Default OBJECT.
  * @return WP_Comment|array|null Depends on $output value.
+ *
+ * @phpstan-import-type Data_Array from WP_Comment as Comment_Data_Array
  * @phpstan-param 'OBJECT'|'ARRAY_A'|'ARRAY_N' $output
  * @phpstan-return (
- *     $output is 'ARRAY_A' ? non-empty-array<string, mixed>|null : (
+ *     $output is 'ARRAY_A' ? Comment_Data_Array|null : (
  *         $output is 'ARRAY_N' ? non-empty-list<mixed>|null : WP_Comment|null
  *     )
  * )
@@ -652,8 +654,8 @@ function get_comment_types( $args = array(), $output = 'names', $operator = 'and
 /**
  * Adds the comment types registered as internal to the default-excluded comment types.
  *
- * Hooked to {@see 'default_excluded_comment_types'}, so registering a type as internal
- * is enough to keep it out of comment queries, counts and feeds by default.
+ * Hooked to {@see 'default_excluded_comment_types'}. Wherever core applies that filter,
+ * registering a type as internal is enough to keep it out of default results.
  *
  * @since 7.3.0
  * @access private
@@ -750,7 +752,11 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
 	 */
 	$labels = apply_filters( "comment_type_labels_{$comment_type}", $labels );
 
-	// Ensure that the filtered labels contain all required default values.
+	/**
+	 * Ensure that the filtered labels contain all required default values.
+	 *
+	 * @var object{name: string, singular_name: string, menu_name: string}&stdClass $labels
+	 */
 	$labels = (object) array_merge( (array) $default_labels, array_filter( (array) $labels, 'is_string' ) );
 
 	return $labels;
@@ -3598,7 +3604,7 @@ function wp_update_comment( $commentarr, $wp_error = false ) {
 
 	$filter_comment = false;
 	if ( ! has_filter( 'pre_comment_content', 'wp_filter_kses' ) ) {
-		$filter_comment = ! user_can( $comment['user_id'] ?? 0, 'unfiltered_html' );
+		$filter_comment = ! user_can( (int) $comment['user_id'], 'unfiltered_html' );
 	}
 
 	if ( $filter_comment ) {
