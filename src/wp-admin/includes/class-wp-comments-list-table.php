@@ -907,6 +907,13 @@ class WP_Comments_List_Table extends WP_List_Table {
 			);
 		}
 
+		// Drop the moderation and delete links the comment type's capabilities do not allow.
+		foreach ( array( 'approve', 'unapprove', 'spam', 'unspam', 'trash', 'untrash', 'delete' ) as $manage_action ) {
+			if ( '' !== $actions[ $manage_action ] && ! _wp_current_user_can_manage_comment( $comment, $manage_action ) ) {
+				$actions[ $manage_action ] = '';
+			}
+		}
+
 		/**
 		 * Filters the action links displayed for each comment in the Comments list table.
 		 *

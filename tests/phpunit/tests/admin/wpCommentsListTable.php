@@ -279,4 +279,129 @@ OPTIONS;
 			'all type requested'                 => array( 'all' ),
 		);
 	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{0: string[], 1: string[], 2: string[]}>
+	 */
+	public function data_row_actions_for_review(): array {
+		return array(
+			'own edit primitive' => array(
+				array( 'edit_reviews' ),
+				array( 'action=editcomment' ),
+				array( 'approvecomment', 'unapprovecomment', 'spamcomment', 'trashcomment' ),
+			),
+			'type moderator'     => array(
+				array( 'edit_reviews', 'moderate_reviews' ),
+				array( 'action=editcomment', 'approvecomment', 'unapprovecomment', 'spamcomment' ),
+				array( 'trashcomment' ),
+			),
+			'own delete'         => array(
+				array( 'edit_reviews', 'delete_reviews' ),
+				array( 'action=editcomment', 'trashcomment' ),
+				array( 'approvecomment', 'unapprovecomment', 'spamcomment' ),
+			),
+		);
+	}
+
+	/**
+	 * Row actions for a comment type with its own capabilities follow the per-action checks.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers WP_Comments_List_Table::handle_row_actions
+	 * @covers ::_wp_dashboard_recent_comments_row
+	 *
+	 * @dataProvider data_row_actions_for_review
+	 *
+	 * @param string[] $caps     Capabilities to grant.
+	 * @param string[] $shown    Links that should be shown.
+	 * @param string[] $not_shown Links that should not be shown.
+	 */
+	public function test_row_actions_for_review_follow_per_action_capabilities( array $caps, array $shown, array $not_shown ): void {
+		register_comment_type( 'review', array( 'capability_type' => 'review' ) );
+
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		foreach ( $caps as $cap ) {
+			$user->add_cap( $cap );
+		}
+		wp_set_current_user( $user->ID );
+
+		$comment = get_comment(
+			self::factory()->comment->create(
+				array(
+					'comment_post_ID'  => self::factory()->post->create(),
+					'comment_type'     => 'review',
+					'comment_approved' => '0',
+					'user_id'          => $user->ID,
+				)
+			)
+		);
+
+		foreach ( array( 'list table', 'dashboard' ) as $context ) {
+			$output = $this->render_comment_row( $comment, $context );
+
+			foreach ( $shown as $link ) {
+				$this->assertStringContainsString( $link, $output, "$link should be shown in the $context." );
+			}
+			foreach ( $not_shown as $link ) {
+				$this->assertStringNotContainsString( $link, $output, "$link should not be shown in the $context." );
+			}
+		}
+
+		unregister_comment_type( 'review' );
+	}
+
+	/**
+	 * Default comments keep every row action for a post editor.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers WP_Comments_List_Table::handle_row_actions
+	 * @covers ::_wp_dashboard_recent_comments_row
+	 */
+	public function test_row_actions_for_default_comment_are_unchanged(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$comment = get_comment(
+			self::factory()->comment->create(
+				array(
+					'comment_post_ID'  => self::factory()->post->create(),
+					'comment_approved' => '0',
+				)
+			)
+		);
+
+		foreach ( array( 'list table', 'dashboard' ) as $context ) {
+			$output = $this->render_comment_row( $comment, $context );
+
+			foreach ( array( 'approvecomment', 'unapprovecomment', 'spamcomment', 'trashcomment', 'action=editcomment' ) as $link ) {
+				$this->assertStringContainsString( $link, $output, "$link should be shown in the $context." );
+			}
+		}
+	}
+
+	/**
+	 * Renders a comment row.
+	 *
+	 * @param WP_Comment $comment The comment.
+	 * @param string     $context 'list table' or 'dashboard'.
+	 * @return string The row HTML.
+	 */
+	private function render_comment_row( WP_Comment $comment, string $context ): string {
+		global $comment_status;
+
+		ob_start();
+
+		if ( 'dashboard' === $context ) {
+			require_once ABSPATH . 'wp-admin/includes/dashboard.php';
+			_wp_dashboard_recent_comments_row( $comment );
+		} else {
+			$comment_status = 'all';
+			$this->table->single_row( $comment );
+		}
+
+		return (string) ob_get_clean();
+	}
 }
