@@ -2645,8 +2645,12 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return false;
 		}
 
-		// An allow-list, so fields and parameters outside the schema cannot ride along.
-		$allowed = array( 'id', 'status', 'context', '_locale', '_fields', '_embed', '_envelope', '_method' );
+		/*
+		 * An allow-list, so fields and parameters outside the schema cannot ride
+		 * along. Plain permalinks send `rest_route` in the query string, and
+		 * cookie authentication may send `_wpnonce` there.
+		 */
+		$allowed = array( 'id', 'status', 'context', '_locale', '_fields', '_embed', '_envelope', '_method', 'rest_route', '_wpnonce' );
 
 		if ( array_diff( array_keys( $request->get_params() ), $allowed ) ) {
 			return false;

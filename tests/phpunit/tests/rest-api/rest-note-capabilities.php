@@ -383,6 +383,28 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Plain permalinks put `rest_route` in the query string, and cookie clients may send `_wpnonce` there.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_resolution_exception_ignores_transport_query_parameters(): void {
+		wp_set_current_user( self::$author_id );
+
+		$note_id = $this->make_note( self::$admin_id );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/comments/' . $note_id );
+		$request->set_query_params(
+			array(
+				'rest_route' => '/wp/v2/comments/' . $note_id,
+				'_wpnonce'   => wp_create_nonce( 'wp_rest' ),
+			)
+		);
+		$request->set_body_params( array( 'status' => 'approved' ) );
+
+		$this->assertSame( 200, rest_get_server()->dispatch( $request )->get_status() );
+		$this->assertSame( '1', get_comment( $note_id )->comment_approved ?? null );
+	}
+
+	/**
 	 * @ticket 66734
 	 */
 	public function test_only_the_reactor_can_delete_a_reaction(): void {
