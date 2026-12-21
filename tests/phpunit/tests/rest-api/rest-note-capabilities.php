@@ -444,6 +444,42 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Notes on a post type with its own capability type are judged by that type's primitives.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_notes_on_a_page_use_the_page_primitives(): void {
+		$caps = array(
+			'read'                 => true,
+			'edit_pages'           => true,
+			'edit_published_pages' => true,
+		);
+		add_role( 'wptests_page_author', 'Page author', $caps );
+		add_role( 'wptests_page_editor', 'Page editor', $caps + array( 'edit_others_pages' => true ) );
+
+		$page_author = self::factory()->user->create( array( 'role' => 'wptests_page_author' ) );
+		$page_editor = self::factory()->user->create( array( 'role' => 'wptests_page_editor' ) );
+		$page_id     = self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_author' => $page_author,
+			)
+		);
+
+		$own_note    = $this->make_note( $page_author, $page_id );
+		$editor_note = $this->make_note( $page_editor, $page_id );
+
+		$this->assertTrue( user_can( $page_author, 'edit_comment', $own_note ), 'The note author should edit their own note without edit_posts.' );
+		$this->assertTrue( user_can( $page_author, 'delete_comment', $own_note ), 'The note author should delete their own note without edit_posts.' );
+		$this->assertFalse( user_can( $page_author, 'edit_comment', $editor_note ), 'Editing another user\'s note should take edit_others_pages.' );
+		$this->assertTrue( user_can( $page_editor, 'edit_comment', $own_note ), 'edit_others_pages should cover another user\'s note.' );
+		$this->assertTrue( user_can( $page_editor, 'delete_comment', $own_note ), 'edit_others_pages should cover deleting another user\'s note.' );
+
+		remove_role( 'wptests_page_author' );
+		remove_role( 'wptests_page_editor' );
+	}
+
+	/**
 	 * @ticket 66734
 	 */
 	public function test_only_the_reactor_can_delete_a_reaction(): void {

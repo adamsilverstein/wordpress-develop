@@ -617,7 +617,18 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 				// A note or reaction sits on a post, so changing one also takes edit access to that post.
 				if ( in_array( $comment->comment_type, array( 'note', 'reaction' ), true ) ) {
 					// get_post( 0 ) would return the global post.
-					$post = $comment->comment_post_ID > 0 ? get_post( (int) $comment->comment_post_ID ) : null;
+					$post      = $comment->comment_post_ID > 0 ? get_post( (int) $comment->comment_post_ID ) : null;
+					$post_type = $post ? get_post_type_object( $post->post_type ) : null;
+
+					// The `post` primitives stand for those of the post's own type.
+					if ( $post_type ) {
+						foreach ( $caps as $i => $primitive ) {
+							if ( 'edit_posts' === $primitive || 'edit_others_posts' === $primitive ) {
+								$caps[ $i ] = $post_type->cap->$primitive;
+							}
+						}
+					}
+
 					$caps = array_merge(
 						$caps,
 						$post ? map_meta_cap( 'edit_post', $user_id, $post->ID ) : map_meta_cap( 'edit_posts', $user_id )
