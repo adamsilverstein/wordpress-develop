@@ -79,9 +79,9 @@ if ( $doaction ) {
 	$manage_action = is_string( $doaction ) ? $doaction : '';
 
 	foreach ( $comment_ids as $comment_id ) { // Check the permissions on each.
-		$comment = get_comment( absint( $comment_id ) );
+		$comment_object = get_comment( absint( $comment_id ) );
 
-		if ( ! $comment || ! _wp_current_user_can_manage_comment( $comment, $manage_action ) ) {
+		if ( ! $comment_object || ! _wp_current_user_can_manage_comment( $comment_object, $manage_action ) ) {
 			continue;
 		}
 
