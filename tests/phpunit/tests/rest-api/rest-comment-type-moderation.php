@@ -740,6 +740,36 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * `unspam` and `untrash` restore a stored status, or hold the comment, even
+	 * when it is not spam or trash, so they are status changes too.
+	 *
+	 * @ticket 35214
+	 *
+	 * @dataProvider data_restore_statuses
+	 */
+	public function test_review_editor_cannot_restore_status_of_approved_review( string $status ): void {
+		$comment_id = $this->make_comment( 'review' );
+		wp_set_current_user( self::$review_editor_id );
+
+		$response = $this->dispatch_status( $comment_id, $status );
+
+		$this->assertErrorResponse( 'rest_comment_invalid_status', $response, 403 );
+		$this->assertSame( 'approved', wp_get_comment_status( $comment_id ) );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function data_restore_statuses(): array {
+		return array(
+			'unspam'  => array( 'unspam' ),
+			'untrash' => array( 'untrash' ),
+		);
+	}
+
+	/**
 	 * @ticket 35214
 	 */
 	public function test_review_moderator_can_approve_held_review(): void {

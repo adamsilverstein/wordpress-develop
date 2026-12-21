@@ -2683,42 +2683,33 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	}
 
 	/**
-	 * Checks whether a status request would change a comment's status.
+	 * Checks whether a status request could change a comment's status.
 	 *
-	 * Mirrors the statuses handled by handle_status_param().
+	 * Only a value naming the stored status is a no-op. Anything else, including
+	 * `unspam` and `untrash`, which restore a stored status or hold the comment
+	 * whatever its current status, counts as a change.
 	 *
 	 * @since 7.3.0
 	 *
 	 * @param mixed      $new_status Requested comment status.
 	 * @param WP_Comment $comment    Comment object.
-	 * @return bool Whether the status would change.
+	 * @return bool Whether the status could change.
 	 */
 	private function is_comment_status_change( $new_status, WP_Comment $comment ): bool {
 		if ( ! is_string( $new_status ) && ! is_int( $new_status ) ) {
-			return false;
+			return true;
 		}
 
-		$new_status = (string) $new_status;
-		$current    = $comment->comment_approved;
+		$unchanged = array(
+			'1'     => array( 'approved', 'approve', '1' ),
+			'0'     => array( 'hold', '0' ),
+			'spam'  => array( 'spam' ),
+			'trash' => array( 'trash' ),
+		);
 
-		switch ( $new_status ) {
-			case 'approved':
-			case 'approve':
-			case '1':
-				return '1' !== $current;
-			case 'hold':
-			case '0':
-				return '0' !== $current;
-			case 'spam':
-			case 'trash':
-				return $new_status !== $current;
-			case 'unspam':
-				return 'spam' === $current;
-			case 'untrash':
-				return 'trash' === $current;
-		}
+		$current = $comment->comment_approved;
 
-		return false;
+		return ! isset( $unchanged[ $current ] ) || ! in_array( (string) $new_status, $unchanged[ $current ], true );
 	}
 
 	/**
