@@ -411,6 +411,57 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Mention emails go to everyone who can read the note, not only those who can change it.
+	 *
+	 * @ticket 66734
+	 *
+	 * @covers ::wp_notify_note_mentions
+	 * @covers ::_wp_user_can_edit_note_post
+	 */
+	public function test_mentioned_user_who_can_edit_the_post_is_notified(): void {
+		$coauthor = self::factory()->user->create_and_get( array( 'role' => 'author' ) );
+
+		// Let a second author edit the post, as a co-author plugin would.
+		$grant_edit_post = static function ( array $caps, string $cap, int $user_id, array $args ) use ( $coauthor ): array {
+			if ( 'edit_post' === $cap && $coauthor->ID === $user_id && self::$post_id === (int) ( $args[0] ?? 0 ) ) {
+				return array( 'edit_posts' );
+			}
+			return $caps;
+		};
+		add_filter( 'map_meta_cap', $grant_edit_post, 10, 4 );
+
+		$sent_to = array();
+		add_filter(
+			'pre_wp_mail',
+			static function ( $short_circuit, array $atts ) use ( &$sent_to ): bool {
+				$sent_to = array_merge( $sent_to, (array) $atts['to'] );
+				return true;
+			},
+			10,
+			2
+		);
+
+		$note = get_comment(
+			self::factory()->comment->create(
+				array(
+					'comment_post_ID' => self::$post_id,
+					'comment_type'    => 'note',
+					'comment_content' => sprintf( 'Ping <span class="wp-note-mention user-%d">@Coauthor</span>', $coauthor->ID ),
+					'user_id'         => self::$admin_id,
+				)
+			)
+		);
+		$this->assertInstanceOf( WP_Comment::class, $note );
+
+		// The co-author can read the note but not change it.
+		$this->assertFalse( user_can( $coauthor->ID, 'edit_comment', $note->comment_ID ) );
+
+		wp_notify_note_mentions( $note );
+
+		$this->assertContains( $coauthor->user_email, $sent_to );
+	}
+
+	/**
 	 * @ticket 66734
 	 */
 	public function test_note_and_reaction_declare_their_own_meta_capabilities(): void {

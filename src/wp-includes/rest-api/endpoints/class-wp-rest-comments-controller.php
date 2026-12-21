@@ -2610,7 +2610,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 *
 	 * This is what reading a note takes. Changing one goes through the
 	 * `edit_comment` and `delete_comment` meta capabilities, which also require
-	 * it. An orphaned note falls back to `edit_posts`.
+	 * it. Mention emails use the same rule, see _wp_user_can_edit_note_post().
 	 *
 	 * @since 7.3.0
 	 *
@@ -2618,9 +2618,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * @return bool Whether the current user can edit the comment's post.
 	 */
 	protected function check_note_post_permission( $comment ) {
-		$post = get_post( (int) $comment->comment_post_ID );
-
-		return $post ? current_user_can( 'edit_post', $post->ID ) : current_user_can( 'edit_posts' );
+		return _wp_user_can_edit_note_post( get_current_user_id(), $comment );
 	}
 
 	/**
