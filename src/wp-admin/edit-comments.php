@@ -76,8 +76,12 @@ if ( $doaction ) {
 
 	wp_defer_comment_counting( true );
 
+	$manage_action = is_string( $doaction ) ? $doaction : '';
+
 	foreach ( $comment_ids as $comment_id ) { // Check the permissions on each.
-		if ( ! current_user_can( 'edit_comment', $comment_id ) ) {
+		$comment = get_comment( absint( $comment_id ) );
+
+		if ( ! $comment || ! _wp_current_user_can_manage_comment( $comment, $manage_action ) ) {
 			continue;
 		}
 
