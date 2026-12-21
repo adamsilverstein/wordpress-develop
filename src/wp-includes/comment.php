@@ -1033,6 +1033,8 @@ function _rebuild_comment_type_meta_capabilities(): void {
  * @param WP_Comment_Type|null $comment_type Comment type object, or null for an unregistered type.
  * @param string               $action       One of 'edit', 'delete' or 'moderate'.
  * @return bool Whether the type uses its own capabilities for the action.
+ *
+ * @phpstan-assert-if-true !null $comment_type
  */
 function _comment_type_uses_own_capabilities( ?WP_Comment_Type $comment_type, string $action ): bool {
 	$action_caps = array(
