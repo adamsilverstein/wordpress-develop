@@ -22,6 +22,8 @@
  *     description?: string,
  *     public?:      bool,
  *     internal?:    bool,
+ *     capability_type?: string|string[],
+ *     capabilities?: array<string, string>,
  *     _builtin?:    bool,
  *     ...
  * }
@@ -98,12 +100,11 @@ final class WP_Comment_Type {
 	 * The base used to build the edit, delete, and moderate capabilities.
 	 *
 	 * Registered as an array of singular and plural bases, this holds the
-	 * singular base. Default 'comment'.
+	 * singular base. Default 'comment'. Use `cap` for the capability names.
 	 *
 	 * @since 7.3.0
-	 * @var string
 	 */
-	public $capability_type = 'comment';
+	public string $capability_type = 'comment';
 
 	/**
 	 * Capabilities for this comment type.
@@ -111,9 +112,8 @@ final class WP_Comment_Type {
 	 * Built by get_comment_type_capabilities() and enforced by map_meta_cap().
 	 *
 	 * @since 7.3.0
-	 * @var stdClass
 	 */
-	public $cap;
+	public stdClass $cap;
 
 	/**
 	 * Whether this comment type is a native or "built-in" comment type.
@@ -227,13 +227,21 @@ final class WP_Comment_Type {
 			unset( $args['label'] );
 		}
 
-		$this->cap = get_comment_type_capabilities( (object) $args );
-		unset( $args['capabilities'] );
+		// Validate once, so the bases passed on raise no second notice.
+		$capability_type = _get_comment_type_capability_bases( $args['capability_type'] );
 
-		// Collapse an array capability type back to its singular base.
-		if ( is_array( $args['capability_type'] ) ) {
-			$args['capability_type'] = $args['capability_type'][0];
-		}
+		$this->cap = get_comment_type_capabilities(
+			(object) array(
+				'capability_type' => $capability_type,
+				'capabilities'    => $args['capabilities'],
+			)
+		);
+
+		// The built object is the only source of `cap`, so an argument cannot replace it.
+		unset( $args['capabilities'], $args['cap'] );
+
+		// Keep the validated singular base.
+		$args['capability_type'] = $capability_type[0];
 
 		foreach ( $args as $property_name => $property_value ) {
 			$this->$property_name = $property_value;
