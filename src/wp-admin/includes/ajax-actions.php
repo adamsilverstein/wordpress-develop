@@ -1371,7 +1371,7 @@ function wp_ajax_replyto_comment( $action ) {
 		$parent = get_comment( $comment_parent );
 
 		if ( $parent && '0' === $parent->comment_approved && (int) $parent->comment_post_ID === $comment_post_id ) {
-			if ( ! current_user_can( 'edit_comment', $parent->comment_ID ) ) {
+			if ( ! _wp_current_user_can_manage_comment( $parent, 'approve' ) ) {
 				wp_die( -1 );
 			}
 
