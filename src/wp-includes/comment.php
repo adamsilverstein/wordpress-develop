@@ -393,8 +393,15 @@ function create_initial_comment_types(): void {
 			),
 			'public'       => false,
 			'internal'     => true,
-			// A reaction speaks for its author, so nobody else can remove it.
+			/*
+			 * A reaction speaks for its author, so nobody else can remove it.
+			 * wp-admin, admin-ajax and XML-RPC check `edit_comment` before
+			 * trashing or deleting, so that is restricted the same way.
+			 */
 			'capabilities' => array(
+				'edit_comment'           => 'edit_reaction',
+				'edit_comments'          => 'edit_posts',
+				'edit_others_comments'   => 'do_not_allow',
 				'delete_comment'         => 'delete_reaction',
 				'delete_comments'        => 'edit_posts',
 				'delete_others_comments' => 'do_not_allow',

@@ -241,6 +241,19 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Callers that check `edit_comment`, such as wp-admin, admin-ajax and XML-RPC, are held to the same rule.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_only_the_reactor_can_edit_a_reaction(): void {
+		$reaction_id = $this->make_reaction( self::$editor_id );
+
+		$this->assertTrue( user_can( self::$editor_id, 'edit_comment', $reaction_id ), 'The reactor should keep edit_comment.' );
+		$this->assertFalse( user_can( self::$author_id, 'edit_comment', $reaction_id ), 'The post author should not get edit_comment.' );
+		$this->assertFalse( user_can( self::$admin_id, 'edit_comment', $reaction_id ), 'An administrator should not get edit_comment.' );
+	}
+
+	/**
 	 * @ticket 66734
 	 */
 	public function test_note_and_reaction_declare_their_own_meta_capabilities(): void {
@@ -253,6 +266,7 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 		$this->assertSame( 'edit_note', $note->cap->edit_comment );
 		$this->assertSame( 'delete_note', $note->cap->delete_comment );
 		$this->assertSame( 'delete_reaction', $reaction->cap->delete_comment );
+		$this->assertSame( 'edit_reaction', $reaction->cap->edit_comment );
 
 		// Moderation stays on the default model for both.
 		$this->assertSame( 'moderate_comment', $note->cap->moderate_comment );
