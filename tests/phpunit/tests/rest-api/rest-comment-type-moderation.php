@@ -1115,4 +1115,60 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$this->assertErrorResponse( 'rest_comment_invalid_parent', $response, 400 );
 		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
 	}
+
+	/**
+	 * Renaming only the edit primitives also separates editing from moderation,
+	 * as in map_meta_cap().
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers WP_REST_Comments_Controller::update_item_permissions_check
+	 */
+	public function test_editor_of_type_overriding_only_edit_primitives_cannot_spam(): void {
+		register_comment_type(
+			'rating',
+			array(
+				'capabilities' => array(
+					'edit_comments'        => 'edit_ratings',
+					'edit_others_comments' => 'edit_others_ratings',
+				),
+			)
+		);
+		$comment_id = $this->make_comment( 'rating' );
+		wp_set_current_user( $this->make_user_with_cap( 'edit_others_ratings' ) );
+
+		$response = $this->dispatch_status( $comment_id, 'spam' );
+
+		$this->assertErrorResponse( 'rest_comment_invalid_status', $response, 403 );
+		$this->assertSame( 'approved', wp_get_comment_status( $comment_id ) );
+	}
+
+	/**
+	 * A type overriding only deletion keeps the default edit model, where editing
+	 * a comment includes moderating it.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers WP_REST_Comments_Controller::update_item_permissions_check
+	 */
+	public function test_post_author_can_approve_comment_of_type_overriding_only_delete(): void {
+		register_comment_type(
+			'flag',
+			array(
+				'capabilities' => array(
+					'delete_comments'        => 'delete_flags',
+					'delete_others_comments' => 'delete_others_flags',
+				),
+			)
+		);
+		$author_id  = self::factory()->user->create( array( 'role' => 'author' ) );
+		$post_id    = self::factory()->post->create( array( 'post_author' => $author_id ) );
+		$comment_id = $this->make_held_comment( 'flag', 0, $post_id );
+		wp_set_current_user( $author_id );
+
+		$response = $this->dispatch_status( $comment_id, 'approved' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'approved', wp_get_comment_status( $comment_id ) );
+	}
 }

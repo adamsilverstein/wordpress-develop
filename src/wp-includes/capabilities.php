@@ -603,12 +603,7 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 			 * primitives is gated by those primitives, without consulting the parent
 			 * post. Otherwise permission derives from the parent post.
 			 */
-			$uses_default_model = ! $comment_type
-				|| ( $cap === $comment_type->cap->$cap
-					&& $own_cap === $comment_type->cap->$own_cap
-					&& $others_cap === $comment_type->cap->$others_cap );
-
-			if ( $uses_default_model ) {
+			if ( ! _comment_type_uses_own_capabilities( $comment_type, 'delete_comment' === $cap ? 'delete' : 'edit' ) ) {
 				$post = get_post( $comment->comment_post_ID );
 
 				/*
@@ -624,7 +619,7 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 				// An anonymous comment has no owner, so it always takes the "others" primitive.
 				$is_own = $comment->user_id && (int) $comment->user_id === (int) $user_id;
 
-				$primitive = $is_own ? $comment_type->cap->$own_cap : $comment_type->cap->$others_cap;
+				$primitive = $is_own ? ( $comment_type->cap->$own_cap ?? null ) : ( $comment_type->cap->$others_cap ?? null );
 				$caps[]    = is_string( $primitive ) && '' !== $primitive ? $primitive : 'do_not_allow';
 			}
 			break;
