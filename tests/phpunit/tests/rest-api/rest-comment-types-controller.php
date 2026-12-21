@@ -175,12 +175,42 @@ class WP_Test_REST_Comment_Types_Controller extends WP_Test_REST_Controller_Test
 	}
 
 	/**
-	 * @ticket 35214
+	 * A hidden type must be indistinguishable from an unregistered one, for any user.
+	 *
+	 * @ticket 66731
+	 *
+	 * @dataProvider data_readable_http_methods
+	 *
+	 * @param string $method HTTP method to use.
 	 */
-	public function test_get_item_non_rest_type_is_not_readable(): void {
-		$request  = new WP_REST_Request( 'GET', '/wp/v2/comment-types/note' );
-		$response = rest_get_server()->dispatch( $request );
-		$this->assertErrorResponse( 'rest_cannot_read_type', $response, 401 );
+	public function test_get_item_non_rest_type_matches_invalid_type( string $method ): void {
+		$hidden  = rest_get_server()->dispatch( new WP_REST_Request( $method, '/wp/v2/comment-types/note' ) );
+		$invalid = rest_get_server()->dispatch( new WP_REST_Request( $method, '/wp/v2/comment-types/does-not-exist' ) );
+
+		$this->assertErrorResponse( 'rest_type_invalid', $hidden, 404 );
+		$this->assertSame( $invalid->get_status(), $hidden->get_status() );
+		$this->assertSame( $invalid->get_data(), $hidden->get_data() );
+
+		wp_set_current_user( self::$admin_id );
+		$request = new WP_REST_Request( $method, '/wp/v2/comment-types/note' );
+		$request->set_param( 'context', 'edit' );
+
+		$this->assertErrorResponse( 'rest_type_invalid', rest_get_server()->dispatch( $request ), 404 );
+	}
+
+	/**
+	 * @ticket 66731
+	 */
+	public function test_internal_type_is_hidden_by_default(): void {
+		register_comment_type( 'wp_tests_internal', array( 'internal' => true ) );
+
+		$response = rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/wp/v2/comment-types' ) );
+		$data     = $response->get_data();
+		$this->assertIsArray( $data );
+		$this->assertArrayNotHasKey( 'wp_tests_internal', $data );
+
+		$response = rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/wp/v2/comment-types/wp_tests_internal' ) );
+		$this->assertErrorResponse( 'rest_type_invalid', $response, 404 );
 	}
 
 	/**
@@ -521,7 +551,7 @@ class WP_Test_REST_Comment_Types_Controller extends WP_Test_REST_Controller_Test
 	}
 
 	/**
-	 * show_in_rest only defaults from public, so a non-public type that opts in explicitly
+	 * show_in_rest is only a default, so a non-public type that opts in explicitly
 	 * is discoverable. This is the direction the exclusion tests do not cover.
 	 *
 	 * @ticket 35214

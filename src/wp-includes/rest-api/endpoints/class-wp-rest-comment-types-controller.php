@@ -159,19 +159,12 @@ class WP_REST_Comment_Types_Controller extends WP_REST_Controller {
 	public function get_item( $request ) {
 		$obj = get_comment_type_object( $request['type'] );
 
-		if ( empty( $obj ) ) {
+		// A hidden type gets the same error as an unregistered one, so its existence is not disclosed.
+		if ( empty( $obj ) || ! $obj->show_in_rest ) {
 			return new WP_Error(
 				'rest_type_invalid',
 				__( 'Invalid comment type.' ),
 				array( 'status' => 404 )
-			);
-		}
-
-		if ( empty( $obj->show_in_rest ) ) {
-			return new WP_Error(
-				'rest_cannot_read_type',
-				__( 'Cannot view comment type.' ),
-				array( 'status' => rest_authorization_required_code() )
 			);
 		}
 
