@@ -885,6 +885,160 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 	}
 
 	/**
+	 * An invalid capability type falls back to the default base instead of building junk names.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 *
+	 * @dataProvider data_invalid_capability_types
+	 *
+	 * @param mixed $capability_type Invalid capability type.
+	 */
+	public function test_get_comment_type_capabilities_falls_back_for_invalid_capability_type( $capability_type ): void {
+		$this->setExpectedIncorrectUsage( 'register_comment_type' );
+
+		$args = (object) array(
+			'capability_type' => $capability_type,
+			'capabilities'    => array(),
+		);
+		$caps = get_comment_type_capabilities( $args );
+
+		$this->assertSame( 'edit_comment', $caps->edit_comment, 'The meta capabilities should use the default base.' );
+		$this->assertSame( 'edit_comments', $caps->edit_comments, 'The primitive capabilities should use the default base.' );
+		$this->assertSame( array( 'comment', 'comments' ), $args->capability_type, 'The capability type should be normalized to the default.' );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{ mixed }>
+	 */
+	public function data_invalid_capability_types(): array {
+		return array(
+			'null'                   => array( null ),
+			'empty string'           => array( '' ),
+			'integer'                => array( 5 ),
+			'object'                 => array( new stdClass() ),
+			'uppercase'              => array( 'Review' ),
+			'invalid characters'     => array( 'review item' ),
+			'single item array'      => array( array( 'story' ) ),
+			'three item array'       => array( array( 'story', 'stories', 'tales' ) ),
+			'associative array'      => array(
+				array(
+					'singular' => 'story',
+					'plural'   => 'stories',
+				),
+			),
+			'array with empty base'  => array( array( 'story', '' ) ),
+			'array with array base'  => array( array( 'story', array( 'stories' ) ) ),
+			'array with invalid key' => array( array( 'story', 'Stories' ) ),
+		);
+	}
+
+	/**
+	 * A `capabilities` argument that is not an array is ignored instead of causing a fatal error.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 *
+	 * @dataProvider data_invalid_capabilities_arguments
+	 *
+	 * @param mixed $capabilities Invalid capabilities argument.
+	 */
+	public function test_get_comment_type_capabilities_ignores_invalid_capabilities_argument( $capabilities ): void {
+		$this->setExpectedIncorrectUsage( 'register_comment_type' );
+
+		$caps = get_comment_type_capabilities(
+			(object) array(
+				'capability_type' => 'review',
+				'capabilities'    => $capabilities,
+			)
+		);
+
+		$this->assertSame( 'edit_review', $caps->edit_comment );
+		$this->assertSame( 'edit_reviews', $caps->edit_comments );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{ mixed }>
+	 */
+	public function data_invalid_capabilities_arguments(): array {
+		return array(
+			'null'    => array( null ),
+			'string'  => array( 'edit_reviews' ),
+			'integer' => array( 5 ),
+			'object'  => array( (object) array( 'edit_comments' => 'edit_reviews' ) ),
+		);
+	}
+
+	/**
+	 * Unknown keys, and values that are not non-empty strings, are dropped from the overrides.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 */
+	public function test_get_comment_type_capabilities_drops_invalid_overrides(): void {
+		$this->setExpectedIncorrectUsage( 'register_comment_type' );
+
+		$caps = get_comment_type_capabilities(
+			(object) array(
+				'capability_type' => 'review',
+				'capabilities'    => array(
+					'edit_comment'      => array( 'edit_review' ),
+					'read_comment'      => 'read',
+					0                   => 'edit_posts',
+					'delete_comments'   => '',
+					'moderate_comments' => 'manage_reviews',
+				),
+			)
+		);
+
+		$expected = array(
+			'edit_comment'           => 'edit_review',
+			'delete_comment'         => 'delete_review',
+			'moderate_comment'       => 'moderate_review',
+			'edit_comments'          => 'edit_reviews',
+			'edit_others_comments'   => 'edit_others_reviews',
+			'delete_comments'        => 'delete_reviews',
+			'delete_others_comments' => 'delete_others_reviews',
+			'moderate_comments'      => 'manage_reviews',
+		);
+
+		$this->assertSame( $expected, (array) $caps );
+	}
+
+	/**
+	 * A filter returning malformed capability arguments does not break registration.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers WP_Comment_Type::set_props
+	 */
+	public function test_register_comment_type_survives_malformed_capability_arguments_from_filter(): void {
+		$this->setExpectedIncorrectUsage( 'register_comment_type' );
+
+		add_filter(
+			'register_foo_comment_type_args',
+			static function ( array $args ): array {
+				$args['capability_type'] = new stdClass();
+				$args['capabilities']    = null;
+				return $args;
+			}
+		);
+
+		$comment_type = register_comment_type( 'foo', array( 'capability_type' => 'review' ) );
+
+		$this->assertInstanceOf( 'WP_Comment_Type', $comment_type );
+		$this->assertSame( 'comment', $comment_type->capability_type );
+		$this->assertSame( 'edit_comment', $comment_type->cap->edit_comment );
+	}
+
+	/**
 	 * Comment types are never hierarchical, so a 'hierarchical' argument has no effect
 	 * on the labels.
 	 *

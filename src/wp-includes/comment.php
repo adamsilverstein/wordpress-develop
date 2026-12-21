@@ -769,7 +769,9 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  * generates `edit_comment => 'edit_post'`, which map_meta_cap() resolves
  * against a post with the comment's ID.
  *
- * Normalizes the `capability_type` property of `$args` to its array form.
+ * Normalizes the `capability_type` property of `$args` to its array form. An
+ * invalid `capability_type` falls back to 'comment', and invalid `capabilities`
+ * entries are dropped, each with a _doing_it_wrong() notice.
  *
  * @since 7.3.0
  *
@@ -795,16 +797,44 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  *     @type string $moderate_comments      Primitive capability to moderate comments of this type.
  *                                          Default 'moderate_comments'.
  * }
+ *
+ * @phpstan-param stdClass $args
  */
 function get_comment_type_capabilities( $args ): stdClass {
-	if ( ! is_array( $args->capability_type ) ) {
-		$args->capability_type = array( $args->capability_type, $args->capability_type . 's' );
+	$capability_type = property_exists( $args, 'capability_type' ) ? $args->capability_type : 'comment';
+
+	if ( is_string( $capability_type ) ) {
+		$capability_type = array( $capability_type, $capability_type . 's' );
 	}
 
 	// Singular base for meta capabilities, plural base for primitive capabilities.
-	list( $singular_base, $plural_base ) = $args->capability_type;
+	list( $singular_base, $plural_base ) = is_array( $capability_type ) && 2 === count( $capability_type ) && array_is_list( $capability_type )
+		? $capability_type
+		: array( null, null );
 
-	$default_capabilities = array(
+	// Each base must already be a valid key, so the generated names stay predictable.
+	if (
+		! is_string( $singular_base ) || '' === $singular_base || sanitize_key( $singular_base ) !== $singular_base
+		|| ! is_string( $plural_base ) || '' === $plural_base || sanitize_key( $plural_base ) !== $plural_base
+	) {
+		_doing_it_wrong(
+			'register_comment_type',
+			sprintf(
+				/* translators: 1: capability_type, 2: comment */
+				__( 'The %1$s argument must be a string, or an array of a singular and a plural string, containing only lowercase alphanumeric characters, dashes, and underscores. The default %2$s was used instead.' ),
+				'<code>capability_type</code>',
+				'<code>comment</code>'
+			),
+			'7.3.0'
+		);
+
+		$singular_base = 'comment';
+		$plural_base   = 'comments';
+	}
+
+	$args->capability_type = array( $singular_base, $plural_base );
+
+	$capabilities = array(
 		// Meta capabilities.
 		'edit_comment'           => 'edit_' . $singular_base,
 		'delete_comment'         => 'delete_' . $singular_base,
@@ -817,7 +847,46 @@ function get_comment_type_capabilities( $args ): stdClass {
 		'moderate_comments'      => 'moderate_' . $plural_base,
 	);
 
-	$capabilities = array_merge( $default_capabilities, $args->capabilities );
+	$overrides = property_exists( $args, 'capabilities' ) ? $args->capabilities : array();
+
+	if ( ! is_array( $overrides ) ) {
+		_doing_it_wrong(
+			'register_comment_type',
+			sprintf(
+				/* translators: %s: capabilities */
+				__( 'The %s argument must be an array.' ),
+				'<code>capabilities</code>'
+			),
+			'7.3.0'
+		);
+
+		$overrides = array();
+	}
+
+	// Keep only the known keys with non-empty string values.
+	$ignored = array();
+
+	foreach ( $overrides as $key => $capability ) {
+		if ( is_string( $key ) && isset( $capabilities[ $key ] ) && is_string( $capability ) && '' !== $capability ) {
+			$capabilities[ $key ] = $capability;
+		} else {
+			$ignored[] = $key;
+		}
+	}
+
+	if ( $ignored ) {
+		_doing_it_wrong(
+			'register_comment_type',
+			sprintf(
+				/* translators: 1: capabilities, 2: get_comment_type_capabilities(), 3: Comma-separated list of ignored keys. */
+				__( 'The %1$s argument only accepts the keys documented in %2$s, each with a non-empty string value. Ignored: %3$s.' ),
+				'<code>capabilities</code>',
+				'<code>get_comment_type_capabilities()</code>',
+				esc_html( implode( ', ', $ignored ) )
+			),
+			'7.3.0'
+		);
+	}
 
 	return (object) $capabilities;
 }

@@ -263,6 +263,21 @@ class Comment_WpCommentType_Test extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The capability properties are typed like the rest of the class.
+	 *
+	 * @ticket 35214
+	 *
+	 * @coversNothing
+	 */
+	public function test_capability_properties_are_typed(): void {
+		$capability_type = new ReflectionProperty( WP_Comment_Type::class, 'capability_type' );
+		$cap             = new ReflectionProperty( WP_Comment_Type::class, 'cap' );
+
+		$this->assertSame( 'string', (string) $capability_type->getType() );
+		$this->assertSame( 'stdClass', (string) $cap->getType() );
+	}
+
+	/**
 	 * A `cap` argument cannot replace the capabilities object built from the other arguments.
 	 *
 	 * @ticket 35214

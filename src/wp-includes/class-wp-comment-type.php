@@ -22,6 +22,8 @@
  *     description?: string,
  *     public?:      bool,
  *     internal?:    bool,
+ *     capability_type?: string|string[],
+ *     capabilities?: array<string, string>,
  *     _builtin?:    bool,
  *     ...
  * }
@@ -101,9 +103,8 @@ final class WP_Comment_Type {
 	 * singular base. Default 'comment'.
 	 *
 	 * @since 7.3.0
-	 * @var string
 	 */
-	public $capability_type = 'comment';
+	public string $capability_type = 'comment';
 
 	/**
 	 * Capabilities for this comment type.
@@ -112,9 +113,8 @@ final class WP_Comment_Type {
 	 * See get_comment_type_capabilities().
 	 *
 	 * @since 7.3.0
-	 * @var stdClass
 	 */
-	public $cap;
+	public stdClass $cap;
 
 	/**
 	 * Whether this comment type is a native or "built-in" comment type.
@@ -228,15 +228,14 @@ final class WP_Comment_Type {
 			unset( $args['label'] );
 		}
 
-		$this->cap = get_comment_type_capabilities( (object) $args );
+		$capability_args = (object) $args;
+		$this->cap       = get_comment_type_capabilities( $capability_args );
 
 		// The built object is the only source of `cap`, so an argument cannot replace it.
 		unset( $args['capabilities'], $args['cap'] );
 
-		// Collapse an array capability type back to its singular base.
-		if ( is_array( $args['capability_type'] ) ) {
-			$args['capability_type'] = $args['capability_type'][0];
-		}
+		// Keep the validated singular base.
+		$args['capability_type'] = $capability_args->capability_type[0];
 
 		foreach ( $args as $property_name => $property_value ) {
 			$this->$property_name = $property_value;
