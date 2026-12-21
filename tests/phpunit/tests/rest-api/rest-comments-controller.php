@@ -5998,7 +5998,8 @@ class WP_Test_REST_Comments_Controller extends WP_Test_REST_Controller_Testcase 
 
 	/**
 	 * A reaction speaks for its author, so being able to edit the post is not
-	 * enough to remove someone else's.
+	 * enough to remove someone else's. Comment moderators can, see
+	 * Tests_REST_Note_Capabilities::test_moderator_can_delete_another_users_reaction().
 	 *
 	 * @ticket 66447
 	 *
@@ -6045,8 +6046,7 @@ class WP_Test_REST_Comments_Controller extends WP_Test_REST_Controller_Testcase 
 	 */
 	public static function data_users_who_cannot_delete_another_users_reaction(): array {
 		return array(
-			'post author'   => array( 'author_id' ),
-			'administrator' => array( 'admin_id' ),
+			'post author' => array( 'author_id' ),
 		);
 	}
 

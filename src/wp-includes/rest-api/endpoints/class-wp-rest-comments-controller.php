@@ -2718,7 +2718,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return false;
 		}
 
-		// Notes and their reactions are editorial content, which moderators have no say over.
+		// Notes and reactions use only their own delete capabilities, which also require editing the post.
 		if ( in_array( strtolower( $comment->comment_type ), array( 'note', 'reaction' ), true ) ) {
 			return current_user_can( 'delete_comment', $comment->comment_ID );
 		}

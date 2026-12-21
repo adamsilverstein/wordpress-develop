@@ -503,17 +503,56 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 	/**
 	 * @ticket 66734
 	 */
-	public function test_only_the_reactor_can_delete_a_reaction(): void {
+	public function test_reactor_can_delete_own_reaction(): void {
 		$reaction_id = $this->make_reaction( self::$author_id );
 
-		$this->assertFalse( user_can( self::$admin_id, 'delete_comment', $reaction_id ) );
 		$this->assertTrue( user_can( self::$author_id, 'delete_comment', $reaction_id ) );
-
-		wp_set_current_user( self::$admin_id );
-		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_delete( $reaction_id ), 403 );
 
 		wp_set_current_user( self::$author_id );
 		$this->assertSame( 200, $this->dispatch_delete( $reaction_id )->get_status() );
+	}
+
+	/**
+	 * Comment moderators can remove someone else's reaction, for example an orphaned or abusive one.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_moderator_can_delete_another_users_reaction(): void {
+		$reaction_id = $this->make_reaction( self::$author_id );
+
+		$this->assertTrue( user_can( self::$admin_id, 'delete_comment', $reaction_id ), 'An administrator should be able to remove the reaction.' );
+		$this->assertTrue( user_can( self::$editor_id, 'delete_comment', $reaction_id ), 'An editor should be able to remove the reaction.' );
+
+		wp_set_current_user( self::$editor_id );
+		$this->assertSame( 200, $this->dispatch_delete( $reaction_id )->get_status() );
+	}
+
+	/**
+	 * Editing the post is not enough to remove someone else's reaction on it.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_post_author_without_moderate_comments_cannot_delete_reaction(): void {
+		$reaction_id = $this->make_reaction( self::$editor_id );
+
+		$this->assertFalse( user_can( self::$author_id, 'delete_comment', $reaction_id ) );
+
+		wp_set_current_user( self::$author_id );
+		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_delete( $reaction_id ), 403 );
+		$this->assertNotNull( get_comment( $reaction_id ) );
+	}
+
+	/**
+	 * Moderating comments does not reach a reaction on a post the moderator cannot edit.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_moderator_cannot_delete_reaction_on_post_they_cannot_edit(): void {
+		$reaction_id = $this->make_reaction( self::$editor_id );
+		$moderator   = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$moderator->add_cap( 'moderate_comments' );
+
+		$this->assertFalse( user_can( $moderator->ID, 'delete_comment', $reaction_id ) );
 	}
 
 	/**

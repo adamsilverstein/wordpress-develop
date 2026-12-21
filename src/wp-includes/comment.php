@@ -394,14 +394,9 @@ function create_initial_comment_types(): void {
 			'public'       => false,
 			'internal'     => true,
 			/*
-			 * A reaction speaks for its author, so nobody else can remove it.
-			 * wp-admin, admin-ajax and XML-RPC check `edit_comment` before
-			 * trashing or deleting, so that is restricted the same way.
-			 *
-			 * This includes administrators and super admins. A reaction whose
-			 * author is gone is removed with its note or post, by code calling
-			 * wp_delete_comment() directly, or after a `map_meta_cap` filter
-			 * grants `delete_wp_reaction`.
+			 * A reaction speaks for its author, so nobody else can edit it.
+			 * Comment moderators who can edit the post may remove someone
+			 * else's, for example an orphaned or abusive one.
 			 */
 			'capabilities' => array(
 				'edit_comment'           => 'edit_wp_reaction',
@@ -409,7 +404,7 @@ function create_initial_comment_types(): void {
 				'edit_others_comments'   => 'do_not_allow',
 				'delete_comment'         => 'delete_wp_reaction',
 				'delete_comments'        => 'edit_posts',
-				'delete_others_comments' => 'do_not_allow',
+				'delete_others_comments' => 'moderate_comments',
 			),
 		),
 	);

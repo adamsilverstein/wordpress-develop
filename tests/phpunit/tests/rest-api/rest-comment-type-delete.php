@@ -549,7 +549,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * Only the reaction's author can remove it, even if others can edit the post.
+	 * Editing the post is not enough to remove someone else's reaction; the reactor can remove it.
 	 *
 	 * @ticket 66734
 	 */
