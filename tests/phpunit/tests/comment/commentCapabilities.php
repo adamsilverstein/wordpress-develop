@@ -472,14 +472,17 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'edit_book', (array) $comment_type_meta_caps );
 		$this->assertArrayNotHasKey( 'delete_book', (array) $comment_type_meta_caps );
 
-		// The non-colliding moderation capability is still registered.
-		$this->assertSame( 'moderate_comment', ( (array) $comment_type_meta_caps )['moderate_book'] ?? null );
+		// The colliding base falls back to 'comment', so no 'book' name is generated.
+		$this->assertArrayNotHasKey( 'moderate_book', (array) $comment_type_meta_caps );
+		$this->assertSame( 'edit_comment', get_comment_type_object( 'book_note' )->cap->edit_comment );
 	}
 
 	/**
 	 * A non-string capability name is ignored rather than stored as a translation.
 	 *
 	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_comment_type
 	 *
 	 * @covers ::get_comment_type_capabilities
 	 */
@@ -496,5 +499,220 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 		);
 
 		$this->assertSame( $before, (array) $comment_type_meta_caps );
+	}
+
+	/**
+	 * Overriding only an action's plural primitives moves that action to the
+	 * independent model, rather than silently keeping the parent post check.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_primitive_only_override_switches_action_to_independent_model(): void {
+		register_comment_type(
+			'rating',
+			array(
+				'capabilities' => array(
+					'edit_comments'        => 'edit_ratings',
+					'edit_others_comments' => 'edit_others_ratings',
+				),
+			)
+		);
+
+		$rating_id = $this->make_comment( 'rating' );
+
+		// The admin authored the parent post but holds no rating capability.
+		$this->assertFalse( user_can( self::$admin_id, 'edit_comment', $rating_id ) );
+
+		$editor = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$editor->add_cap( 'edit_others_ratings' );
+
+		$this->assertTrue( user_can( $editor->ID, 'edit_comment', $rating_id ) );
+
+		// Deletion is not overridden, so it still follows the parent post.
+		$this->assertTrue( user_can( self::$admin_id, 'delete_comment', $rating_id ) );
+		$this->assertFalse( user_can( $editor->ID, 'delete_comment', $rating_id ) );
+	}
+
+	/**
+	 * A non-string or empty primitive on a type object is denied rather than
+	 * passed to WP_User::has_cap().
+	 *
+	 * @ticket 35214
+	 */
+	public function test_invalid_primitive_values_are_denied(): void {
+		$review_id = $this->make_comment( 'review' );
+		$cap       = get_comment_type_object( 'review' )->cap;
+
+		$cap->moderate_comments      = array( 'moderate_reviews' );
+		$cap->edit_others_comments   = '';
+		$cap->delete_others_comments = null;
+
+		$this->assertSame( array( 'do_not_allow' ), map_meta_cap( 'moderate_comment', self::$admin_id, $review_id ) );
+		$this->assertSame( array( 'do_not_allow' ), map_meta_cap( 'edit_comment', self::$admin_id, $review_id ) );
+		$this->assertSame( array( 'do_not_allow' ), map_meta_cap( 'delete_comment', self::$admin_id, $review_id ) );
+		$this->assertFalse( user_can( self::$admin_id, 'moderate_comment', $review_id ) );
+	}
+
+	/**
+	 * A stored type that differs from the registered key only in case resolves
+	 * to the registered type, as the REST controller already assumes.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_comment_type_lookup_is_case_insensitive(): void {
+		global $wpdb;
+
+		$review_id = $this->make_comment( 'review' );
+		$wpdb->update( $wpdb->comments, array( 'comment_type' => 'Review' ), array( 'comment_ID' => $review_id ) );
+		clean_comment_cache( $review_id );
+
+		$moderator = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$moderator->add_cap( 'moderate_reviews' );
+
+		$this->assertSame( 'Review', get_comment( $review_id )->comment_type );
+		$this->assertTrue( user_can( $moderator->ID, 'moderate_comment', $review_id ) );
+		$this->assertFalse( user_can( self::$admin_id, 'moderate_comment', $review_id ) );
+		$this->assertFalse( user_can( self::$admin_id, 'edit_comment', $review_id ) );
+	}
+
+	/**
+	 * Unregistering a type keeps a translation another type still uses.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_unregistering_type_keeps_translation_shared_with_another_type(): void {
+		register_comment_type( 'review_reply', array( 'capability_type' => 'review' ) );
+
+		$review_id = $this->make_comment( 'review' );
+
+		$moderator = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$moderator->add_cap( 'moderate_reviews' );
+
+		unregister_comment_type( 'review_reply' );
+
+		$this->assertTrue( user_can( $moderator->ID, 'moderate_review', $review_id ) );
+	}
+
+	/**
+	 * Re-registering a type with a new base drops its old translations.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_reregistering_type_drops_stale_translations(): void {
+		global $comment_type_meta_caps;
+
+		register_comment_type( 'review', array( 'capability_type' => 'critique' ) );
+
+		$this->assertArrayHasKey( 'moderate_critique', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'moderate_review', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'edit_review', (array) $comment_type_meta_caps );
+	}
+
+	/**
+	 * A meta capability named after a primitive is not stored as a translation,
+	 * so bare checks of that primitive keep working.
+	 *
+	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_comment_type
+	 */
+	public function test_meta_cap_named_after_primitive_is_not_stored(): void {
+		global $comment_type_meta_caps;
+
+		register_comment_type( 'flag', array( 'capabilities' => array( 'moderate_comment' => 'moderate_comments' ) ) );
+		register_comment_type(
+			'tip',
+			array(
+				'capability_type' => 'tip',
+				'capabilities'    => array( 'edit_comment' => 'edit_tips' ),
+			)
+		);
+
+		$this->assertArrayNotHasKey( 'moderate_comments', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'edit_tips', (array) $comment_type_meta_caps );
+		$this->assertTrue( user_can( self::$admin_id, 'moderate_comments' ) );
+	}
+
+	/**
+	 * A post type registered after a comment type takes over shared meta
+	 * capability names, as it does when registered first, and gives them back
+	 * when unregistered.
+	 *
+	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_post_type
+	 */
+	public function test_post_type_registered_later_takes_over_shared_meta_cap_names(): void {
+		global $comment_type_meta_caps;
+
+		register_comment_type( 'book_note', array( 'capability_type' => 'book' ) );
+		register_post_type(
+			'book',
+			array(
+				'capability_type' => 'book',
+				'map_meta_cap'    => true,
+			)
+		);
+
+		$this->assertArrayNotHasKey( 'edit_book', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'delete_book', (array) $comment_type_meta_caps );
+		$this->assertSame( 'moderate_comment', ( (array) $comment_type_meta_caps )['moderate_book'] ?? null );
+
+		unregister_post_type( 'book' );
+
+		$this->assertSame( 'edit_comment', ( (array) $comment_type_meta_caps )['edit_book'] ?? null );
+	}
+
+	/**
+	 * A meta capability named after another comment type's primitive is not
+	 * stored, whichever type is registered first.
+	 *
+	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_comment_type
+	 */
+	public function test_meta_cap_named_after_another_comment_types_primitive_is_not_stored(): void {
+		global $comment_type_meta_caps;
+
+		// 'review' (registered in set_up()) owns the edit_reviews primitive.
+		register_comment_type( 'tip', array( 'capabilities' => array( 'edit_comment' => 'edit_reviews' ) ) );
+
+		// Claimed first, then registered as a primitive by a later type.
+		register_comment_type( 'hint', array( 'capabilities' => array( 'delete_comment' => 'delete_quips' ) ) );
+		register_comment_type( 'quip', array( 'capability_type' => 'quip' ) );
+
+		$this->assertArrayNotHasKey( 'edit_reviews', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'delete_quips', (array) $comment_type_meta_caps );
+
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$user->add_cap( 'edit_reviews' );
+		$this->assertTrue( user_can( $user, 'edit_reviews' ) );
+	}
+
+	/**
+	 * A meta capability named after a post type primitive is not stored,
+	 * whichever is registered first.
+	 *
+	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_comment_type
+	 */
+	public function test_meta_cap_named_after_post_type_primitive_is_not_stored(): void {
+		global $comment_type_meta_caps;
+
+		register_comment_type( 'tip', array( 'capabilities' => array( 'edit_comment' => 'edit_posts' ) ) );
+
+		register_comment_type( 'hint', array( 'capabilities' => array( 'moderate_comment' => 'publish_books' ) ) );
+		register_post_type(
+			'book',
+			array(
+				'capability_type' => 'book',
+				'map_meta_cap'    => true,
+			)
+		);
+
+		$this->assertArrayNotHasKey( 'edit_posts', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'publish_books', (array) $comment_type_meta_caps );
+		$this->assertTrue( user_can( self::$admin_id, 'edit_posts' ) );
 	}
 }

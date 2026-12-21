@@ -261,4 +261,60 @@ class Comment_WpCommentType_Test extends WP_UnitTestCase {
 
 		$this->assertObjectNotHasProperty( 'capabilities', $comment_type );
 	}
+
+	/**
+	 * The capability properties are typed like the rest of the class.
+	 *
+	 * @ticket 35214
+	 *
+	 * @coversNothing
+	 */
+	public function test_capability_properties_are_typed(): void {
+		$capability_type = new ReflectionProperty( WP_Comment_Type::class, 'capability_type' );
+		$cap             = new ReflectionProperty( WP_Comment_Type::class, 'cap' );
+
+		$this->assertSame( 'string', (string) $capability_type->getType() );
+		$this->assertSame( 'stdClass', (string) $cap->getType() );
+	}
+
+	/**
+	 * A `cap` argument cannot replace the capabilities object built from the other arguments.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::set_props
+	 */
+	public function test_cap_argument_does_not_overwrite_built_cap_object(): void {
+		$comment_type = new WP_Comment_Type(
+			'foo',
+			array(
+				'capability_type' => 'review',
+				'cap'             => (object) array( 'edit_comment' => 'read' ),
+			)
+		);
+
+		$this->assertSame( 'edit_review', $comment_type->cap->edit_comment );
+	}
+
+	/**
+	 * A filter cannot replace the capabilities object with a `cap` argument either.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::set_props
+	 */
+	public function test_cap_argument_from_filter_does_not_overwrite_built_cap_object(): void {
+		$filter = static function ( array $args ): array {
+			$args['cap'] = 'not an object';
+			return $args;
+		};
+		add_filter( 'register_comment_type_args', $filter );
+
+		$comment_type = new WP_Comment_Type( 'foo' );
+
+		remove_filter( 'register_comment_type_args', $filter );
+
+		$this->assertInstanceOf( stdClass::class, $comment_type->cap );
+		$this->assertSame( 'edit_comment', $comment_type->cap->edit_comment );
+	}
 }
