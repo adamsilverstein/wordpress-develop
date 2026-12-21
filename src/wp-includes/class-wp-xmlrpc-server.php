@@ -3947,6 +3947,8 @@ class wp_xmlrpc_server extends IXR_Server {
 	 *  - 'status'. Common statuses are 'approve', 'hold', 'spam'. See get_comment_statuses() for more details.
 	 *
 	 * @since 2.7.0
+	 * @since 7.3.0 Trashing requires the `delete_comment` meta capability, and other
+	 *              status changes on a type with its own capabilities `moderate_comment`.
 	 *
 	 * @param array $args {
 	 *     Method arguments. Note: arguments must be ordered as documented.
@@ -3999,6 +4001,32 @@ class wp_xmlrpc_server extends IXR_Server {
 
 			if ( ! in_array( $content_struct['status'], $statuses, true ) ) {
 				return new IXR_Error( 401, __( 'Invalid comment status.' ) );
+			}
+
+			$current_status = array(
+				'0'     => 'hold',
+				'1'     => 'approve',
+				'spam'  => 'spam',
+				'trash' => 'trash',
+			)[ $existing_comment->comment_approved ] ?? '';
+
+			if ( $content_struct['status'] !== $current_status ) {
+				if ( 'trash' === $content_struct['status'] ) {
+					// Trashing can delete permanently (when EMPTY_TRASH_DAYS is 0), so it is gated like a delete.
+					$can_change_status = current_user_can( 'delete_comment', $comment_id );
+				} else {
+					/*
+					 * Editing implies moderating on the default model. A type that
+					 * overrides `edit_comment` needs its moderation primitive.
+					 */
+					$comment_type_object = get_comment_type_object( strtolower( $existing_comment->comment_type ) );
+					$can_change_status   = ( ! $comment_type_object || 'edit_comment' === $comment_type_object->cap->edit_comment )
+						|| current_user_can( 'moderate_comment', $comment_id );
+				}
+
+				if ( ! $can_change_status ) {
+					return new IXR_Error( 403, __( 'Sorry, you are not allowed to moderate or edit this comment.' ) );
+				}
 			}
 
 			$comment['comment_approved'] = $content_struct['status'];
