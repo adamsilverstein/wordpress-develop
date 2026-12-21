@@ -385,4 +385,128 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( 'secret@example.org', $previous['author_email'] );
 	}
+
+	/**
+	 * Deletion is decided per action: a type that overrides only `edit_comment`
+	 * still lets anyone who can edit the parent post delete its comments.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_type_overriding_only_edit_comment_lets_post_author_delete(): void {
+		register_comment_type(
+			'rating',
+			array(
+				'capabilities' => array(
+					'edit_comment'         => 'edit_rating',
+					'edit_comments'        => 'edit_ratings',
+					'edit_others_comments' => 'edit_others_ratings',
+				),
+			)
+		);
+		wp_set_current_user( self::$author_id );
+
+		$comment_id = $this->make_comment( 'rating', self::$review_author_id );
+
+		$update = new WP_REST_Request( 'PUT', '/wp/v2/comments/' . $comment_id );
+		$update->set_param( 'content', 'Edited rating.' );
+
+		$this->assertErrorResponse( 'rest_cannot_edit', rest_get_server()->dispatch( $update ), 403 );
+		$this->assertSame( 200, $this->dispatch_delete( $comment_id )->get_status() );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_review_author_can_trash_own_review(): void {
+		wp_set_current_user( self::$review_author_id );
+
+		$comment_id = $this->make_comment( 'review', self::$review_author_id );
+		$response   = rest_get_server()->dispatch( new WP_REST_Request( 'DELETE', '/wp/v2/comments/' . $comment_id ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_review_editor_cannot_trash_review(): void {
+		wp_set_current_user( self::$review_editor_id );
+
+		$comment_id = $this->make_comment( 'review', self::$author_id );
+		$response   = rest_get_server()->dispatch( new WP_REST_Request( 'DELETE', '/wp/v2/comments/' . $comment_id ) );
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_logged_out_user_cannot_delete_review(): void {
+		wp_set_current_user( 0 );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'review' ) );
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $response, 401 );
+	}
+
+	/**
+	 * Notes keep following the note's post.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_post_author_can_delete_note_on_own_post(): void {
+		wp_set_current_user( self::$author_id );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'note', self::$review_author_id ) );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * A type moderator has no say over notes.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_review_moderator_cannot_delete_note(): void {
+		wp_set_current_user( self::$review_moderator_id );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'note', self::$author_id ) );
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
+	}
+
+	/**
+	 * Only the reaction's author can remove it, even if others can edit the post.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_only_reaction_author_can_delete_reaction(): void {
+		$editor_id = self::factory()->user->create( array( 'role' => 'editor' ) );
+		// An open (unresolved) note thread.
+		$note_id     = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_type'     => 'note',
+				'comment_approved' => '0',
+				'user_id'          => self::$author_id,
+			)
+		);
+		$reaction_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_parent'   => $note_id,
+				'comment_type'     => 'reaction',
+				'comment_approved' => '1',
+				'user_id'          => $editor_id,
+			)
+		);
+
+		wp_set_current_user( self::$author_id );
+		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_delete( $reaction_id ), 403 );
+
+		wp_set_current_user( $editor_id );
+		$this->assertSame( 200, $this->dispatch_delete( $reaction_id )->get_status() );
+	}
 }
