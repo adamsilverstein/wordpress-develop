@@ -397,6 +397,11 @@ function create_initial_comment_types(): void {
 			 * A reaction speaks for its author, so nobody else can remove it.
 			 * wp-admin, admin-ajax and XML-RPC check `edit_comment` before
 			 * trashing or deleting, so that is restricted the same way.
+			 *
+			 * This includes administrators and super admins. A reaction whose
+			 * author is gone is removed with its note or post, by code calling
+			 * wp_delete_comment() directly, or after a `map_meta_cap` filter
+			 * grants `delete_reaction`.
 			 */
 			'capabilities' => array(
 				'edit_comment'           => 'edit_reaction',
