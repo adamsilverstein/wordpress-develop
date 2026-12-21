@@ -448,8 +448,12 @@ function create_initial_comment_types(): void {
  *                                          capabilities. May be an array of singular and plural
  *                                          bases, e.g. array( 'story', 'stories' ). Default 'comment'.
  *     @type string[]      $capabilities    Capabilities for this comment type, overriding those built
- *                                          from $capability_type. Advisory only; core does not
- *                                          enforce them. See get_comment_type_capabilities().
+ *                                          from $capability_type. map_meta_cap() enforces them for
+ *                                          the `edit_comment`, `delete_comment`, and `moderate_comment`
+ *                                          meta capabilities. Status changes and deletion through
+ *                                          wp-admin, the REST API, and XML-RPC are not yet checked
+ *                                          against `moderate_comment` and `delete_comment`.
+ *                                          See get_comment_type_capabilities().
  *     @type bool          $_builtin        For internal core use only. Marks the type as native to
  *                                          WordPress, which blocks it from being re-registered or
  *                                          unregistered. Cannot be changed by the
