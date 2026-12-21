@@ -378,8 +378,8 @@ function create_initial_comment_types(): void {
 			'internal'     => true,
 			// A user changes their own notes; changing someone else's takes `edit_others_posts`.
 			'capabilities' => array(
-				'edit_comment'           => 'edit_note',
-				'delete_comment'         => 'delete_note',
+				'edit_comment'           => 'edit_wp_note',
+				'delete_comment'         => 'delete_wp_note',
 				'edit_comments'          => 'edit_posts',
 				'edit_others_comments'   => 'edit_others_posts',
 				'delete_comments'        => 'edit_posts',
@@ -401,13 +401,13 @@ function create_initial_comment_types(): void {
 			 * This includes administrators and super admins. A reaction whose
 			 * author is gone is removed with its note or post, by code calling
 			 * wp_delete_comment() directly, or after a `map_meta_cap` filter
-			 * grants `delete_reaction`.
+			 * grants `delete_wp_reaction`.
 			 */
 			'capabilities' => array(
-				'edit_comment'           => 'edit_reaction',
+				'edit_comment'           => 'edit_wp_reaction',
 				'edit_comments'          => 'edit_posts',
 				'edit_others_comments'   => 'do_not_allow',
-				'delete_comment'         => 'delete_reaction',
+				'delete_comment'         => 'delete_wp_reaction',
 				'delete_comments'        => 'edit_posts',
 				'delete_others_comments' => 'do_not_allow',
 			),

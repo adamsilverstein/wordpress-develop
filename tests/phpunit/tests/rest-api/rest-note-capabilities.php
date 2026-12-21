@@ -194,7 +194,7 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 
 		// The requirement lives in map_meta_cap(), so every caller gets it, not only REST.
 		$this->assertFalse( user_can( self::$author_id, 'edit_comment', $note_id ) );
-		$this->assertFalse( user_can( self::$author_id, 'edit_note', $note_id ) );
+		$this->assertFalse( user_can( self::$author_id, 'edit_wp_note', $note_id ) );
 		$this->assertFalse( user_can( self::$author_id, 'delete_comment', $note_id ) );
 
 		$this->assertErrorResponse( 'rest_cannot_edit', $this->dispatch_update( $note_id ), 403 );
@@ -615,10 +615,10 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 		$this->assertInstanceOf( WP_Comment_Type::class, $note );
 		$this->assertInstanceOf( WP_Comment_Type::class, $reaction );
 
-		$this->assertSame( 'edit_note', $note->cap->edit_comment );
-		$this->assertSame( 'delete_note', $note->cap->delete_comment );
-		$this->assertSame( 'delete_reaction', $reaction->cap->delete_comment );
-		$this->assertSame( 'edit_reaction', $reaction->cap->edit_comment );
+		$this->assertSame( 'edit_wp_note', $note->cap->edit_comment );
+		$this->assertSame( 'delete_wp_note', $note->cap->delete_comment );
+		$this->assertSame( 'delete_wp_reaction', $reaction->cap->delete_comment );
+		$this->assertSame( 'edit_wp_reaction', $reaction->cap->edit_comment );
 
 		// Moderation stays on the default model for both.
 		$this->assertSame( 'moderate_comment', $note->cap->moderate_comment );
