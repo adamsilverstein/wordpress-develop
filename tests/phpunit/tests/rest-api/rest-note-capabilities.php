@@ -462,6 +462,31 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * A note without a post is judged as an orphan, not against the global post.
+	 *
+	 * @ticket 66734
+	 *
+	 * @covers ::map_meta_cap
+	 * @covers ::_wp_user_can_edit_note_post
+	 */
+	public function test_orphaned_note_ignores_the_global_post(): void {
+		$note_id = $this->make_note( self::$author_id, 0 );
+		$note    = get_comment( $note_id );
+		$this->assertInstanceOf( WP_Comment::class, $note );
+
+		// A global post the author cannot edit must not decide access to the orphan.
+		$GLOBALS['post'] = get_post( self::$admin_post_id );
+
+		$can_edit = user_can( self::$author_id, 'edit_comment', $note_id );
+		$can_post = _wp_user_can_edit_note_post( self::$author_id, $note );
+
+		unset( $GLOBALS['post'] );
+
+		$this->assertTrue( $can_edit, 'An orphaned note should fall back to edit_posts.' );
+		$this->assertTrue( $can_post, 'An orphaned note should fall back to edit_posts.' );
+	}
+
+	/**
 	 * @ticket 66734
 	 */
 	public function test_note_and_reaction_declare_their_own_meta_capabilities(): void {
