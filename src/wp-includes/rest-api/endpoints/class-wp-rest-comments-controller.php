@@ -1168,7 +1168,8 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * @since 4.7.0
 	 * @since 7.1.1 Target post permissions are checked when a comment's parent post is changed.
 	 * @since 7.2.0 Reactions cannot be updated.
-	 * @since 7.3.0 Status changes to a comment type with its own capabilities require `moderate_comment`.
+	 * @since 7.3.0 Comments of a type with its own capabilities require a readable post,
+	 *              and status changes to them require `moderate_comment`.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return true|WP_Error True if the request has access to update the item, error object otherwise.
@@ -1196,6 +1197,15 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		if ( ! $this->check_edit_permission( $comment ) ) {
+			return new WP_Error(
+				'rest_cannot_edit',
+				__( 'Sorry, you are not allowed to edit this comment.' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		// The response uses the edit context, so do not reach a comment GET would refuse.
+		if ( $this->has_comment_type_capabilities( $comment ) && ! $this->can_read_comment_post( $comment, $request ) ) {
 			return new WP_Error(
 				'rest_cannot_edit',
 				__( 'Sorry, you are not allowed to edit this comment.' ),
@@ -2532,6 +2542,8 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 *
 	 * @since 4.7.0
 	 * @since 7.3.0 Orphaned comments are gated by the `moderate_comment` meta capability.
+	 *              Comments of a type with its own capabilities require a readable post,
+	 *              and `moderate_comment` grants read access to them.
 	 *
 	 * @param WP_Comment      $comment Comment object.
 	 * @param WP_REST_Request $request Request data to check.
@@ -2557,6 +2569,21 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 
 		if ( ! empty( $comment->user_id ) && get_current_user_id() === (int) $comment->user_id ) {
 			return true;
+		}
+
+		/*
+		 * A type's own capabilities do not consult the post, so they only reach
+		 * comments on posts the user can read. Moderating the type then grants
+		 * read access, matching what the user may already change.
+		 */
+		if ( $this->has_comment_type_capabilities( $comment ) ) {
+			if ( ! $this->can_read_comment_post( $comment, $request ) ) {
+				return false;
+			}
+
+			if ( current_user_can( 'moderate_comment', $comment->comment_ID ) ) {
+				return true;
+			}
 		}
 
 		return current_user_can( 'edit_comment', $comment->comment_ID );
@@ -2617,6 +2644,25 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 
 		return 'edit_comment' !== $comment_type->cap->edit_comment
 			|| 'moderate_comments' !== $comment_type->cap->moderate_comments;
+	}
+
+	/**
+	 * Checks whether the post a comment belongs to can be read.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment      $comment Comment object.
+	 * @param WP_REST_Request $request Request data to check.
+	 * @return bool Whether the comment's post can be read. True for an orphaned comment.
+	 */
+	private function can_read_comment_post( WP_Comment $comment, $request ): bool {
+		if ( empty( $comment->comment_post_ID ) ) {
+			return true;
+		}
+
+		$post = get_post( (int) $comment->comment_post_ID );
+
+		return ! $post || $this->check_read_post_permission( $post, $request );
 	}
 
 	/**

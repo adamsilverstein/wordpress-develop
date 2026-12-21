@@ -623,6 +623,20 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Creates a private post owned by the administrator.
+	 *
+	 * @return int The new post ID.
+	 */
+	private function make_private_post(): int {
+		return self::factory()->post->create(
+			array(
+				'post_status' => 'private',
+				'post_author' => self::$admin_id,
+			)
+		);
+	}
+
+	/**
 	 * Creates a subscriber holding the given extra primitive.
 	 *
 	 * @param string $cap Primitive capability to grant.
@@ -794,5 +808,95 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertContains( $review_id, wp_list_pluck( $response->get_data(), 'id' ) );
+	}
+
+	/**
+	 * Moderating a type implies reading its comments on posts the user can read.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_review_moderator_can_read_held_review_in_edit_context(): void {
+		wp_set_current_user( self::$review_moderator_id );
+
+		$response = $this->dispatch_get( $this->make_held_comment( 'review' ), 'edit' );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * @ticket 35214
+	 */
+	public function test_review_moderator_cannot_read_review_on_private_post(): void {
+		$comment_id = $this->make_comment( 'review', $this->make_private_post() );
+		wp_set_current_user( self::$review_moderator_id );
+
+		$response = $this->dispatch_get( $comment_id, 'edit' );
+
+		$this->assertErrorResponse( 'rest_cannot_read', $response, 403 );
+	}
+
+	/**
+	 * @ticket 35214
+	 */
+	public function test_review_editor_cannot_read_review_on_private_post(): void {
+		$comment_id = $this->make_comment( 'review', $this->make_private_post() );
+		wp_set_current_user( self::$review_editor_id );
+
+		$response = $this->dispatch_get( $comment_id );
+
+		$this->assertErrorResponse( 'rest_cannot_read', $response, 403 );
+	}
+
+	/**
+	 * A collection without a post filter is only filtered per row.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_review_editor_collection_omits_reviews_on_private_posts(): void {
+		$private_id = $this->make_comment( 'review', $this->make_private_post() );
+		$public_id  = $this->make_comment( 'review' );
+		$user_id    = $this->make_user_with_cap( 'edit_others_reviews' );
+		get_userdata( $user_id )->add_cap( 'edit_posts' );
+		wp_set_current_user( $user_id );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/comments' );
+		$request->set_param( 'type', 'review' );
+		$request->set_param( 'status', 'all' );
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$ids = wp_list_pluck( $response->get_data(), 'id' );
+		$this->assertNotContains( $private_id, $ids, 'Reviews on private posts must not be returned.' );
+		$this->assertContains( $public_id, $ids, 'Reviews on public posts must still be returned.' );
+	}
+
+	/**
+	 * The update response is rendered in edit context, so update must not reach
+	 * comments the user cannot read.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_review_moderator_cannot_update_review_on_private_post(): void {
+		$comment_id = $this->make_comment( 'review', $this->make_private_post() );
+		wp_set_current_user( self::$review_moderator_id );
+
+		$response = $this->dispatch_status( $comment_id, 'hold' );
+
+		$this->assertErrorResponse( 'rest_cannot_edit', $response, 403 );
+		$this->assertSame( 'approved', wp_get_comment_status( $comment_id ) );
+	}
+
+	/**
+	 * Update never reaches a comment that the same user could not read with GET.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_review_author_cannot_update_own_review_on_private_post(): void {
+		$author_id  = $this->make_user_with_cap( 'edit_reviews' );
+		$comment_id = $this->make_held_comment( 'review', $author_id, $this->make_private_post() );
+		wp_set_current_user( $author_id );
+
+		$this->assertSame( 403, $this->dispatch_get( $comment_id )->get_status(), 'Read' );
+		$this->assertErrorResponse( 'rest_cannot_edit', $this->dispatch_update( $comment_id ), 403 );
 	}
 }
