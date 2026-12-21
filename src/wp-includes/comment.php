@@ -451,9 +451,8 @@ function create_initial_comment_types(): void {
  *     @type string[]      $capabilities    Capabilities for this comment type, overriding those built
  *                                          from $capability_type. map_meta_cap() enforces them for
  *                                          the `edit_comment`, `delete_comment`, and `moderate_comment`
- *                                          meta capabilities. Status changes and deletion through
- *                                          wp-admin, the REST API, and XML-RPC are not yet checked
- *                                          against `moderate_comment` and `delete_comment`.
+ *                                          meta capabilities, which wp-admin, the REST API, and
+ *                                          XML-RPC check for status changes and deletion.
  *                                          See get_comment_type_capabilities().
  *     @type bool          $_builtin        For internal core use only. Marks the type as native to
  *                                          WordPress, which blocks it from being re-registered or
@@ -470,6 +469,8 @@ function create_initial_comment_types(): void {
  *     description?: string,
  *     public?:      bool,
  *     internal?:    bool,
+ *     capability_type?: string|string[],
+ *     capabilities?: array<string, string>,
  *     _builtin?:    bool,
  *     ...
  * } $args
