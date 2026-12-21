@@ -465,6 +465,8 @@ function create_initial_comment_types(): void {
  *     description?: string,
  *     public?:      bool,
  *     internal?:    bool,
+ *     capability_type?: string|string[],
+ *     capabilities?: array<string, string>,
  *     _builtin?:    bool,
  *     ...
  * } $args
