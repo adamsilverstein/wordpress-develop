@@ -1020,6 +1020,42 @@ function _rebuild_comment_type_meta_capabilities(): void {
 }
 
 /**
+ * Determines whether a comment type takes an action out of the default capability model.
+ *
+ * An edit or delete action is the type's own when its meta capability or either
+ * plural primitive is renamed, for example `edit_comment`, `edit_comments` or
+ * `edit_others_comments`. Moderation is the type's own when `moderate_comments`
+ * is renamed. map_meta_cap() and the gates that call it use this rule.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @param WP_Comment_Type|null $comment_type Comment type object, or null for an unregistered type.
+ * @param string               $action       One of 'edit', 'delete' or 'moderate'.
+ * @return bool Whether the type uses its own capabilities for the action.
+ */
+function _comment_type_uses_own_capabilities( ?WP_Comment_Type $comment_type, string $action ): bool {
+	$action_caps = array(
+		'edit'     => array( 'edit_comment', 'edit_comments', 'edit_others_comments' ),
+		'delete'   => array( 'delete_comment', 'delete_comments', 'delete_others_comments' ),
+		'moderate' => array( 'moderate_comments' ),
+	);
+
+	if ( ! $comment_type || ! isset( $action_caps[ $action ] ) ) {
+		return false;
+	}
+
+	foreach ( $action_caps[ $action ] as $cap ) {
+		// The `cap` object is public, so a missing name counts as renamed.
+		if ( ! isset( $comment_type->cap->$cap ) || $cap !== $comment_type->cap->$cap ) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
  * Validates a comment type `capability_type` argument and returns its bases.
  *
  * An invalid base, or one that generates a reserved meta capability, falls back
