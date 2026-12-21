@@ -343,6 +343,7 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 		$note_id  = $this->make_note( self::$admin_id );
 		$response = $this->dispatch_status( $note_id, 'approved', array( 'plugin_field' => 'written' ) );
 
+		/** @var array<string, array<string, mixed>> $wp_rest_additional_fields */
 		global $wp_rest_additional_fields;
 		unset( $wp_rest_additional_fields['comment']['plugin_field'] );
 
@@ -423,7 +424,7 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 
 		// Let a second author edit the post, as a co-author plugin would.
 		$grant_edit_post = static function ( array $caps, string $cap, int $user_id, array $args ) use ( $coauthor ): array {
-			if ( 'edit_post' === $cap && $coauthor->ID === $user_id && self::$post_id === (int) ( $args[0] ?? 0 ) ) {
+			if ( 'edit_post' === $cap && $user_id === $coauthor->ID && isset( $args[0] ) && is_numeric( $args[0] ) && self::$post_id === (int) $args[0] ) {
 				return array( 'edit_posts' );
 			}
 			return $caps;

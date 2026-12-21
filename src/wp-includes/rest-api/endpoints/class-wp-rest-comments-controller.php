@@ -1326,7 +1326,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			$approved = in_array( $request['status'], array( 'approved', 'approve', '1' ), true ) ? '1' : '0';
 
 			// Re-sending the current status is a no-op, not a failure.
-			if ( $approved !== $comment->comment_approved && true !== wp_set_comment_status( $id, '1' === $approved ? 'approve' : 'hold' ) ) {
+			if ( $approved !== $comment->comment_approved && true !== wp_set_comment_status( $comment, '1' === $approved ? 'approve' : 'hold' ) ) {
 				return new WP_Error(
 					'rest_comment_failed_edit',
 					__( 'Updating comment status failed.' ),
