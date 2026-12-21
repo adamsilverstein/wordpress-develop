@@ -447,7 +447,8 @@ function create_initial_comment_types(): void {
  *
  * @since 7.3.0
  *
- * @global WP_Comment_Type[] $wp_comment_types List of comment types.
+ * @global WP_Comment_Type[]     $wp_comment_types       List of comment types.
+ * @global array<string, string> $comment_type_meta_caps Comment type meta capabilities.
  *
  * @param string $comment_type Comment type key. Must not exceed 20 characters and may only
  *                             contain lowercase alphanumeric characters, dashes, and underscores.
@@ -475,8 +476,12 @@ function create_initial_comment_types(): void {
  *                                          capabilities. May be an array of singular and plural
  *                                          bases, e.g. array( 'story', 'stories' ). Default 'comment'.
  *     @type string[]      $capabilities    Capabilities for this comment type, overriding those built
- *                                          from $capability_type. Advisory only; core does not
- *                                          enforce them. See get_comment_type_capabilities().
+ *                                          from $capability_type. map_meta_cap() enforces them for
+ *                                          the `edit_comment`, `delete_comment`, and `moderate_comment`
+ *                                          meta capabilities. Status changes and deletion through
+ *                                          wp-admin, the REST API, and XML-RPC are not yet checked
+ *                                          against `moderate_comment` and `delete_comment`.
+ *                                          See get_comment_type_capabilities().
  *     @type bool          $_builtin        For internal core use only. Marks the type as native to
  *                                          WordPress, which blocks it from being re-registered or
  *                                          unregistered. Cannot be changed by the
@@ -497,7 +502,7 @@ function create_initial_comment_types(): void {
  * } $args
  */
 function register_comment_type( string $comment_type, array $args = array() ) {
-	global $wp_comment_types;
+	global $wp_comment_types, $comment_type_meta_caps;
 
 	if ( ! is_array( $wp_comment_types ) ) {
 		$wp_comment_types = array();
@@ -551,9 +556,21 @@ function register_comment_type( string $comment_type, array $args = array() ) {
 		return new WP_Error( 'comment_type_reserved', __( 'This comment type name is reserved.' ) );
 	}
 
+	$is_reregistration = isset( $wp_comment_types[ $comment_type ] );
+
 	$comment_type_object = new WP_Comment_Type( $comment_type, $args );
 
 	$wp_comment_types[ $comment_type ] = $comment_type_object;
+
+	/*
+	 * Drop translations left by a replaced registration, and those named after
+	 * a primitive of this type, which an earlier type may have claimed.
+	 */
+	$primitives = array_diff_key( get_object_vars( $comment_type_object->cap ), array_flip( array( 'edit_comment', 'delete_comment', 'moderate_comment' ) ) );
+
+	if ( $is_reregistration || array_intersect_key( (array) $comment_type_meta_caps, array_flip( array_filter( $primitives, 'is_string' ) ) ) ) {
+		_rebuild_comment_type_meta_capabilities();
+	}
 
 	/**
 	 * Fires after a comment type is registered.
@@ -592,14 +609,13 @@ function register_comment_type( string $comment_type, array $args = array() ) {
  *
  * @since 7.3.0
  *
- * @global array<string, WP_Comment_Type> $wp_comment_types       List of comment types.
- * @global array<string, string>          $comment_type_meta_caps Used to remove meta capabilities.
+ * @global array<string, WP_Comment_Type> $wp_comment_types List of comment types.
  *
  * @param string $comment_type Comment type key.
  * @return true|WP_Error True on success, WP_Error on failure or if the comment type doesn't exist.
  */
 function unregister_comment_type( string $comment_type ) {
-	global $wp_comment_types, $comment_type_meta_caps;
+	global $wp_comment_types;
 
 	$comment_type_object = get_comment_type_object( $comment_type );
 
@@ -612,13 +628,10 @@ function unregister_comment_type( string $comment_type ) {
 		return new WP_Error( 'invalid_comment_type', __( 'Unregistering a built-in comment type is not allowed.' ) );
 	}
 
-	foreach ( (array) $comment_type_object->cap as $custom_cap ) {
-		if ( is_string( $custom_cap ) ) {
-			unset( $comment_type_meta_caps[ $custom_cap ] );
-		}
-	}
-
 	unset( $wp_comment_types[ $comment_type ] );
+
+	// Another type may share a translation, so rebuild rather than unset by name.
+	_rebuild_comment_type_meta_capabilities();
 
 	/**
 	 * Fires after a comment type is unregistered.
@@ -797,22 +810,29 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  * an array supplies the singular and plural bases, e.g. array( 'story', 'stories' ).
  *
  * By default, editing and deleting a comment derive from its parent post, and
- * moderating requires `moderate_comments`. When a type overrides a singular meta
- * capability, for example with `capability_type => 'review'`, map_meta_cap()
- * instead requires the matching plural primitive (e.g. `edit_reviews`). No role
+ * moderating requires `moderate_comments`. When a type overrides an action's meta
+ * capability or plural primitives, for example with `capability_type => 'review'`,
+ * map_meta_cap() instead requires the matching plural primitive (e.g. `edit_reviews`). No role
  * has these by default; the plugin registering the type must grant them.
  *
- * Do not reuse a post type's `capability_type` as the base. A base of 'post'
- * generates `edit_comment => 'edit_post'`, which map_meta_cap() resolves
- * against a post with the comment's ID.
+ * A meta capability that core or an already registered post type maps, such as
+ * `edit_post` from a base of 'post', would be resolved against the wrong object.
+ * A base that generates one falls back to 'comment', and an override naming one,
+ * primitive or meta, is ignored. Primitive names may otherwise be shared: a plural
+ * name shared with a post type, such as `edit_reviews`, is granted together with it.
  *
- * The choice is per action: overriding only `edit_comment` gates editing by
- * the type's `edit_comments` primitive while deletion still follows the parent
- * post. Editing or deleting a comment by another user, or by an anonymous
- * author, requires the `edit_others_comments` or `delete_others_comments`
- * primitive instead.
+ * The choice is per action: overriding `edit_comment`, `edit_comments`, or
+ * `edit_others_comments` gates editing by the type's primitives while deletion
+ * still follows the parent post. Editing or deleting a comment by another user,
+ * or by an anonymous author, requires the `edit_others_comments` or
+ * `delete_others_comments` primitive instead.
  *
- * Normalizes the `capability_type` property of `$args` to its array form.
+ * An invalid `capability_type` falls back to 'comment', and invalid `capabilities`
+ * entries are dropped, each with a _doing_it_wrong() notice. `$args` is not modified.
+ *
+ * A registered type's `cap` property is the source of truth: the type keeps only
+ * the singular base and not the overrides, so passing a registered type object
+ * back in does not rebuild its capabilities.
  *
  * @since 7.3.0
  *
@@ -838,16 +858,15 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  *     @type string $moderate_comments      Primitive capability to moderate comments of this type.
  *                                          Default 'moderate_comments'.
  * }
+ *
+ * @phpstan-param stdClass $args
  */
 function get_comment_type_capabilities( $args ): stdClass {
-	if ( ! is_array( $args->capability_type ) ) {
-		$args->capability_type = array( $args->capability_type, $args->capability_type . 's' );
-	}
+	list( $singular_base, $plural_base ) = _get_comment_type_capability_bases(
+		property_exists( $args, 'capability_type' ) ? $args->capability_type : 'comment'
+	);
 
-	// Singular base for meta capabilities, plural base for primitive capabilities.
-	list( $singular_base, $plural_base ) = $args->capability_type;
-
-	$default_capabilities = array(
+	$capabilities = array(
 		// Meta capabilities.
 		'edit_comment'           => 'edit_' . $singular_base,
 		'delete_comment'         => 'delete_' . $singular_base,
@@ -860,7 +879,61 @@ function get_comment_type_capabilities( $args ): stdClass {
 		'moderate_comments'      => 'moderate_' . $plural_base,
 	);
 
-	$capabilities = array_merge( $default_capabilities, $args->capabilities );
+	$overrides = property_exists( $args, 'capabilities' ) ? $args->capabilities : array();
+
+	if ( ! is_array( $overrides ) ) {
+		_doing_it_wrong(
+			'register_comment_type',
+			sprintf(
+				/* translators: %s: capabilities */
+				__( 'The %s argument must be an array.' ),
+				'<code>capabilities</code>'
+			),
+			'7.3.0'
+		);
+
+		$overrides = array();
+	}
+
+	// Keep only the known keys with non-empty string values.
+	$ignored = array();
+
+	foreach ( $overrides as $key => $capability ) {
+		if ( ! is_string( $key ) || ! isset( $capabilities[ $key ] ) || ! is_string( $capability ) || '' === $capability ) {
+			$ignored[] = $key;
+			continue;
+		}
+
+		// Checked for primitives too, since map_meta_cap() would still map the name.
+		if ( _is_reserved_comment_type_meta_cap( $capability ) ) {
+			_doing_it_wrong(
+				'register_comment_type',
+				sprintf(
+					/* translators: %s: Capability name. */
+					__( 'The %s capability is already mapped by core or by a post type, so it cannot be a comment type capability. The override was ignored.' ),
+					'<code>' . esc_html( $capability ) . '</code>'
+				),
+				'7.3.0'
+			);
+			continue;
+		}
+
+		$capabilities[ $key ] = $capability;
+	}
+
+	if ( $ignored ) {
+		_doing_it_wrong(
+			'register_comment_type',
+			sprintf(
+				/* translators: 1: capabilities, 2: get_comment_type_capabilities(), 3: Comma-separated list of ignored keys. */
+				__( 'The %1$s argument only accepts the keys documented in %2$s, each with a non-empty string value. Ignored: %3$s.' ),
+				'<code>capabilities</code>',
+				'<code>get_comment_type_capabilities()</code>',
+				esc_html( implode( ', ', $ignored ) )
+			),
+			'7.3.0'
+		);
+	}
 
 	_comment_type_meta_capabilities( $capabilities );
 
@@ -871,7 +944,9 @@ function get_comment_type_capabilities( $args ): stdClass {
  * Stores custom comment type meta capability names for map_meta_cap().
  *
  * Only `edit_comment`, `delete_comment`, and `moderate_comment` are stored.
- * Names already registered as post type meta capabilities are skipped.
+ * Names already registered as post type meta capabilities, and names of
+ * primitives (the generic comment ones, the type's own, or those of any
+ * registered comment type or post type), are skipped.
  *
  * @since 7.3.0
  * @access private
@@ -880,9 +955,16 @@ function get_comment_type_capabilities( $args ): stdClass {
  * @global array<string, string> $post_type_meta_caps    Post type meta capabilities, checked for collisions.
  *
  * @param array<mixed> $capabilities Comment type capabilities, keyed by generic capability name.
+ * @param bool         $notify       Optional. Whether to report skipped names. Default true.
  */
-function _comment_type_meta_capabilities( array $capabilities ): void {
+function _comment_type_meta_capabilities( array $capabilities, bool $notify = true ): void {
 	global $comment_type_meta_caps, $post_type_meta_caps;
+
+	// A meta capability named after a primitive would capture every bare check of it.
+	$primitive_keys = array( 'edit_comments', 'edit_others_comments', 'delete_comments', 'delete_others_comments', 'moderate_comments' );
+	$primitives     = array_merge( $primitive_keys, array_values( array_intersect_key( $capabilities, array_flip( $primitive_keys ) ) ) );
+
+	$registered = null;
 
 	foreach ( array( 'edit_comment', 'delete_comment', 'moderate_comment' ) as $core ) {
 		$custom = $capabilities[ $core ] ?? null;
@@ -891,21 +973,270 @@ function _comment_type_meta_capabilities( array $capabilities ): void {
 			continue;
 		}
 
-		if ( isset( $post_type_meta_caps[ $custom ] ) ) {
-			_doing_it_wrong(
-				'register_comment_type',
-				sprintf(
-					/* translators: %s: Capability name. */
-					__( 'The meta capability "%s" is already registered for a post type and cannot be reused for a comment type.' ),
-					$custom
-				),
-				'7.3.0'
-			);
+		// Other types' primitives are only gathered when a custom name needs checking.
+		$registered ??= _get_registered_primitive_capabilities();
+
+		if ( in_array( $custom, $primitives, true ) || isset( $registered[ $custom ] ) ) {
+			/* translators: %s: Capability name. */
+			$message = __( 'The meta capability "%s" has the name of a primitive capability and cannot be used for a comment type.' );
+		} elseif ( isset( $post_type_meta_caps[ $custom ] ) ) {
+			/* translators: %s: Capability name. */
+			$message = __( 'The meta capability "%s" is already registered for a post type and cannot be reused for a comment type.' );
+		} else {
+			$comment_type_meta_caps[ $custom ] = $core;
 			continue;
 		}
 
-		$comment_type_meta_caps[ $custom ] = $core;
+		if ( $notify ) {
+			_doing_it_wrong( 'register_comment_type', sprintf( $message, $custom ), '7.3.0' );
+		}
 	}
+}
+
+/**
+ * Retrieves the primitive capability names of the registered comment and post types.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @global array<string, WP_Comment_Type> $wp_comment_types List of comment types.
+ * @global array<string, WP_Post_Type>    $wp_post_types    List of post types.
+ *
+ * @return array<string, true> Primitive capability names as keys.
+ */
+function _get_registered_primitive_capabilities(): array {
+	global $wp_comment_types, $wp_post_types;
+
+	$names = array();
+
+	foreach ( (array) $wp_comment_types as $comment_type_object ) {
+		$caps = get_object_vars( $comment_type_object->cap );
+		unset( $caps['edit_comment'], $caps['delete_comment'], $caps['moderate_comment'] );
+		$names = array_merge( $names, array_values( $caps ) );
+	}
+
+	foreach ( (array) $wp_post_types as $post_type_object ) {
+		$caps = get_object_vars( $post_type_object->cap );
+		unset( $caps['edit_post'], $caps['read_post'], $caps['delete_post'] );
+		$names = array_merge( $names, array_values( $caps ) );
+	}
+
+	return array_fill_keys( array_filter( $names, 'is_string' ), true );
+}
+
+/**
+ * Rebuilds the comment type meta capability translations from the registered types.
+ *
+ * Translations are keyed by custom name and can be shared by several types,
+ * so they are rebuilt instead of removed one type at a time.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @global array<string, string>          $comment_type_meta_caps Used to store comment type meta capabilities.
+ * @global array<string, WP_Comment_Type> $wp_comment_types       List of comment types.
+ */
+function _rebuild_comment_type_meta_capabilities(): void {
+	global $comment_type_meta_caps, $wp_comment_types;
+
+	$comment_type_meta_caps = array();
+
+	foreach ( (array) $wp_comment_types as $comment_type_object ) {
+		_comment_type_meta_capabilities( get_object_vars( $comment_type_object->cap ), false );
+	}
+}
+
+/**
+ * Validates a comment type `capability_type` argument and returns its bases.
+ *
+ * An invalid base, or one that generates a reserved meta capability, falls back
+ * to 'comment' with a _doing_it_wrong() notice.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @param mixed $capability_type A base, or an array of a singular and a plural base.
+ * @return string[] {
+ *     The validated bases.
+ *
+ *     @type string $0 Singular base, used for meta capabilities.
+ *     @type string $1 Plural base, used for primitive capabilities.
+ * }
+ *
+ * @phpstan-return array{ string, string }
+ */
+function _get_comment_type_capability_bases( $capability_type ): array {
+	if ( is_string( $capability_type ) ) {
+		$capability_type = array( $capability_type, $capability_type . 's' );
+	}
+
+	// Singular base for meta capabilities, plural base for primitive capabilities.
+	list( $singular_base, $plural_base ) = is_array( $capability_type ) && 2 === count( $capability_type ) && array_is_list( $capability_type )
+		? $capability_type
+		: array( null, null );
+
+	// Each base must already be a valid key, so the generated names stay predictable.
+	if (
+		! is_string( $singular_base ) || '' === $singular_base || sanitize_key( $singular_base ) !== $singular_base
+		|| ! is_string( $plural_base ) || '' === $plural_base || sanitize_key( $plural_base ) !== $plural_base
+	) {
+		_doing_it_wrong(
+			'register_comment_type',
+			sprintf(
+				/* translators: 1: capability_type, 2: comment */
+				__( 'The %1$s argument must be a string, or an array of a singular and a plural string, containing only lowercase alphanumeric characters, dashes, and underscores. The default %2$s was used instead.' ),
+				'<code>capability_type</code>',
+				'<code>comment</code>'
+			),
+			'7.3.0'
+		);
+
+		$singular_base = 'comment';
+		$plural_base   = 'comments';
+	}
+
+	// A meta capability that already means something else would be checked against the wrong object.
+	foreach ( array( 'edit_', 'delete_', 'moderate_' ) as $prefix ) {
+		if ( _is_reserved_comment_type_meta_cap( $prefix . $singular_base ) ) {
+			_doing_it_wrong(
+				'register_comment_type',
+				sprintf(
+					/* translators: 1: capability_type, 2: Capability name, 3: comment */
+					__( 'The %1$s argument generates the %2$s capability, which is already mapped by core or by a post type. The default %3$s was used instead.' ),
+					'<code>capability_type</code>',
+					'<code>' . esc_html( $prefix . $singular_base ) . '</code>',
+					'<code>comment</code>'
+				),
+				'7.3.0'
+			);
+
+			$singular_base = 'comment';
+			$plural_base   = 'comments';
+			break;
+		}
+	}
+
+	return array( $singular_base, $plural_base );
+}
+
+/**
+ * Determines whether a capability name cannot be used as a comment type meta capability.
+ *
+ * Reserved names are the meta capabilities map_meta_cap() already handles and those
+ * registered by post types, other than the comment ones. map_meta_cap() resolves them
+ * before it could reach a comment type, against a post, user, term, or other object
+ * whose ID matches the comment's.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @global array<string, string> $post_type_meta_caps Post type meta capabilities.
+ *
+ * @param string $capability Capability name.
+ * @return bool Whether the capability name is reserved.
+ */
+function _is_reserved_comment_type_meta_cap( string $capability ): bool {
+	global $post_type_meta_caps;
+
+	// Never reserved, even when a post type with a 'comment' base also maps them.
+	if ( in_array( $capability, array( 'edit_comment', 'delete_comment', 'moderate_comment' ), true ) ) {
+		return false;
+	}
+
+	if ( isset( $post_type_meta_caps[ $capability ] ) ) {
+		return true;
+	}
+
+	// Keep in sync with the cases in map_meta_cap().
+	$core_meta_caps = array(
+		'remove_user',
+		'promote_user',
+		'add_users',
+		'edit_user',
+		'edit_users',
+		'delete_post',
+		'delete_page',
+		'edit_post',
+		'edit_page',
+		'read_post',
+		'read_page',
+		'publish_post',
+		'edit_post_meta',
+		'delete_post_meta',
+		'add_post_meta',
+		'edit_comment_meta',
+		'delete_comment_meta',
+		'add_comment_meta',
+		'edit_term_meta',
+		'delete_term_meta',
+		'add_term_meta',
+		'edit_user_meta',
+		'delete_user_meta',
+		'add_user_meta',
+		'unfiltered_upload',
+		'edit_css',
+		'unfiltered_html',
+		'edit_files',
+		'edit_plugins',
+		'edit_themes',
+		'update_plugins',
+		'delete_plugins',
+		'install_plugins',
+		'upload_plugins',
+		'update_themes',
+		'delete_themes',
+		'install_themes',
+		'upload_themes',
+		'update_core',
+		'install_languages',
+		'update_languages',
+		'activate_plugins',
+		'deactivate_plugins',
+		'activate_plugin',
+		'deactivate_plugin',
+		'resume_plugin',
+		'resume_theme',
+		'delete_user',
+		'delete_users',
+		'create_users',
+		'manage_links',
+		'customize',
+		'delete_site',
+		'edit_term',
+		'delete_term',
+		'assign_term',
+		'manage_post_tags',
+		'edit_categories',
+		'edit_post_tags',
+		'delete_categories',
+		'delete_post_tags',
+		'assign_categories',
+		'assign_post_tags',
+		'create_sites',
+		'delete_sites',
+		'manage_network',
+		'manage_sites',
+		'manage_network_users',
+		'manage_network_plugins',
+		'manage_network_themes',
+		'manage_network_options',
+		'upgrade_network',
+		'setup_network',
+		'update_php',
+		'update_https',
+		'export_others_personal_data',
+		'erase_others_personal_data',
+		'manage_privacy_options',
+		'create_app_password',
+		'list_app_passwords',
+		'read_app_password',
+		'edit_app_password',
+		'delete_app_passwords',
+		'delete_app_password',
+		'edit_block_binding',
+	);
+
+	return in_array( $capability, $core_meta_caps, true );
 }
 
 /**

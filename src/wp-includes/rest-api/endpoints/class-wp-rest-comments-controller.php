@@ -263,6 +263,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Retrieves a list of comment items.
 	 *
 	 * @since 4.7.0
+	 * @since 7.3.0 In the edit context, comments of a type with its own capabilities require `moderate_comment`.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return WP_REST_Response|WP_Error Response object on success, or error object on failure.
@@ -380,8 +381,23 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 				}
 			}
 
+			$is_edit_context = 'edit' === $request['context'];
+
 			foreach ( $query_result as $comment ) {
 				if ( ! $this->check_read_permission( $comment, $request ) ) {
+					continue;
+				}
+
+				/*
+				 * Match get_item_permissions_check(): the global primitive that gates
+				 * this collection does not reach a type with its own capabilities.
+				 */
+				if (
+					$is_edit_context && (
+						! $comment instanceof WP_Comment ||
+						( $this->has_comment_type_capabilities( $comment ) && ! current_user_can( 'moderate_comment', $comment->comment_ID ) )
+					)
+				) {
 					continue;
 				}
 
@@ -1157,6 +1173,9 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * @since 4.7.0
 	 * @since 7.1.1 Target post permissions are checked when a comment's parent post is changed.
 	 * @since 7.2.0 Reactions cannot be updated.
+	 * @since 7.3.0 Comments of a type with its own capabilities require a readable post,
+	 *              status changes to them require `moderate_comment`, and setting the
+	 *              status to 'trash' requires permission to delete the comment.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return true|WP_Error True if the request has access to update the item, error object otherwise.
@@ -1187,6 +1206,49 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return new WP_Error(
 				'rest_cannot_edit',
 				__( 'Sorry, you are not allowed to edit this comment.' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		// The response uses the edit context, so do not reach a comment GET would refuse.
+		if ( $this->has_comment_type_capabilities( $comment ) && ! $this->can_read_comment_post( $comment, $request ) ) {
+			return new WP_Error(
+				'rest_cannot_edit',
+				__( 'Sorry, you are not allowed to edit this comment.' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		/*
+		 * A type with its own capabilities separates editing from moderation, so
+		 * its edit primitives must not approve, hold or spam a comment. Trashing
+		 * is gated like a delete below, as in wp-admin and XML-RPC.
+		 */
+		if (
+			isset( $request['status'] ) &&
+			'trash' !== $request['status'] &&
+			$this->has_comment_type_capabilities( $comment, array( 'edit', 'moderate' ) ) &&
+			$this->is_comment_status_change( $request['status'], $comment ) &&
+			! current_user_can( 'moderate_comment', $comment->comment_ID )
+		) {
+			return new WP_Error(
+				'rest_comment_invalid_status',
+				/* translators: %s: Request parameter. */
+				sprintf( __( "Sorry, you are not allowed to edit '%s' for comments." ), 'status' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		// Trashing can delete permanently (when EMPTY_TRASH_DAYS is 0), so it is gated like a delete.
+		if (
+			isset( $request['status'] ) &&
+			'trash' === $request['status'] &&
+			'trash' !== $comment->comment_approved &&
+			! $this->check_delete_permission( $comment )
+		) {
+			return new WP_Error(
+				'rest_cannot_delete',
+				__( 'Sorry, you are not allowed to delete this comment.' ),
 				array( 'status' => rest_authorization_required_code() )
 			);
 		}
@@ -1236,6 +1298,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Updates a comment.
 	 *
 	 * @since 4.7.0
+	 * @since 7.3.0 A changed parent must be a visible comment on the same post, and not a note, a reaction or one of its own replies.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return WP_REST_Response|WP_Error Response object on success, or error object on failure.
@@ -1286,6 +1349,18 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 						__( 'A note with replies or reactions cannot be moved to another post.' ),
 						array( 'status' => 400 )
 					);
+				}
+			}
+		} else {
+			$post_id   = isset( $request['post'] ) ? absint( $request['post'] ) : (int) $comment->comment_post_ID;
+			$parent_id = isset( $request['parent'] ) ? absint( $request['parent'] ) : (int) $comment->comment_parent;
+
+			// Update does not otherwise check the parent, so check it when it or the post changes.
+			if ( $parent_id && ( $post_id !== (int) $comment->comment_post_ID || $parent_id !== (int) $comment->comment_parent ) ) {
+				$parent_check = $this->check_comment_parent( (int) $id, $parent_id, $post_id );
+
+				if ( is_wp_error( $parent_check ) ) {
+					return $parent_check;
 				}
 			}
 		}
@@ -1422,7 +1497,8 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Checks if a given request has access to delete a comment.
 	 *
 	 * @since 4.7.0
-	 * @since 7.3.0 Deleting is gated by the `delete_comment` meta capability.
+	 * @since 7.3.0 Deleting is gated by the `delete_comment` meta capability, and a type
+	 *              with its own capabilities also requires read access to the post.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return true|WP_Error True if the request has access to delete the item, error object otherwise.
@@ -1434,6 +1510,14 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		if ( ! $this->check_delete_permission( $comment ) ) {
+			return new WP_Error(
+				'rest_cannot_delete',
+				__( 'Sorry, you are not allowed to delete this comment.' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		if ( $this->has_comment_type_capabilities( $comment ) && ! $this->can_read_comment_post( $comment, $request ) ) {
 			return new WP_Error(
 				'rest_cannot_delete',
 				__( 'Sorry, you are not allowed to delete this comment.' ),
@@ -1460,6 +1544,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Deletes a comment.
 	 *
 	 * @since 4.7.0
+	 * @since 7.3.0 The response only includes what the current user can read.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return WP_REST_Response|WP_Error Response object on success, or error object on failure.
@@ -1484,16 +1569,19 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		 */
 		$supports_trash = apply_filters( 'rest_comment_trashable', ( EMPTY_TRASH_DAYS > 0 ), $comment );
 
-		$request->set_param( 'context', 'edit' );
+		$context = $this->get_delete_response_context( $comment, $request );
+		if ( '' !== $context ) {
+			$request->set_param( 'context', $context );
+		}
 
 		if ( $force ) {
-			$previous = $this->prepare_item_for_response( $comment, $request );
+			$previous = '' !== $context ? $this->prepare_item_for_response( $comment, $request )->get_data() : array( 'id' => (int) $comment->comment_ID );
 			$result   = wp_delete_comment( $comment->comment_ID, true );
 			$response = new WP_REST_Response();
 			$response->set_data(
 				array(
 					'deleted'  => true,
-					'previous' => $previous->get_data(),
+					'previous' => $previous,
 				)
 			);
 		} else {
@@ -1515,9 +1603,19 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 				);
 			}
 
-			$result   = wp_trash_comment( $comment->comment_ID );
-			$comment  = get_comment( $comment->comment_ID );
-			$response = $this->prepare_item_for_response( $comment, $request );
+			$result  = wp_trash_comment( $comment );
+			$comment = get_comment( $comment->comment_ID ) ?? $comment;
+
+			if ( '' !== $context ) {
+				$response = $this->prepare_item_for_response( $comment, $request );
+			} else {
+				$response = new WP_REST_Response(
+					array(
+						'id'     => (int) $comment->comment_ID,
+						'status' => 'trash',
+					)
+				);
+			}
 		}
 
 		if ( ! $result ) {
@@ -1796,7 +1894,10 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 
 		$rels = array();
 
-		if ( 'trash' !== $comment->comment_approved && $this->check_delete_permission( $comment ) ) {
+		if ( 'trash' !== $comment->comment_approved
+			&& $this->check_delete_permission( $comment )
+			&& ( ! $this->has_comment_type_capabilities( $comment ) || $this->can_read_comment_post( $comment, $request ) )
+		) {
 			/** This filter is documented in wp-includes/rest-api/endpoints/class-wp-rest-comments-controller.php */
 			if ( apply_filters( 'rest_comment_trashable', ( EMPTY_TRASH_DAYS > 0 ), $comment ) ) {
 				$rels[] = 'https://api.w.org/action-trash';
@@ -2513,6 +2614,8 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 *
 	 * @since 4.7.0
 	 * @since 7.3.0 Orphaned comments are gated by the `moderate_comment` meta capability.
+	 *              Comments of a type with its own capabilities require a readable post,
+	 *              and `moderate_comment` grants read access to them.
 	 *
 	 * @param WP_Comment      $comment Comment object.
 	 * @param WP_REST_Request $request Request data to check.
@@ -2543,6 +2646,21 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		// Reading a note takes edit access to its post, not permission to change the note.
 		if ( in_array( $comment->comment_type, array( 'note', 'reaction' ), true ) ) {
 			return $this->check_note_post_permission( $comment );
+		}
+
+		/*
+		 * A type's own capabilities do not consult the post, so they only reach
+		 * comments on posts the user can read. Moderating the type then grants
+		 * read access, matching what the user may already change.
+		 */
+		if ( $this->has_comment_type_capabilities( $comment ) ) {
+			if ( ! $this->can_read_comment_post( $comment, $request ) ) {
+				return false;
+			}
+
+			if ( current_user_can( 'moderate_comment', $comment->comment_ID ) ) {
+				return true;
+			}
 		}
 
 		return current_user_can( 'edit_comment', $comment->comment_ID );
@@ -2583,8 +2701,12 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Checks if a comment can be deleted.
 	 *
 	 * On the default capability model `delete_comment` maps like `edit_comment`,
-	 * so this matches check_edit_permission(). A comment type with its own
-	 * capabilities is gated by its delete primitives instead.
+	 * so this matches check_edit_permission(). A comment type with its own delete
+	 * capabilities is gated by its delete primitives instead, and moderating it is
+	 * not enough.
+	 *
+	 * Deleting no longer calls check_edit_permission(), so a subclass that
+	 * restricts deletion there must override this method as well.
 	 *
 	 * @since 7.3.0
 	 *
@@ -2601,7 +2723,9 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return current_user_can( 'delete_comment', $comment->comment_ID );
 		}
 
-		if ( current_user_can( 'moderate_comment', $comment->comment_ID ) ) {
+		if ( ! $this->has_comment_type_capabilities( $comment, array( 'delete' ) )
+			&& current_user_can( 'moderate_comment', $comment->comment_ID )
+		) {
 			return true;
 		}
 
@@ -2664,6 +2788,127 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		return $this->check_note_post_permission( $comment );
+	}
+
+	/**
+	 * Gets the context a delete response may use for the current user.
+	 *
+	 * Permission to delete a comment does not imply permission to read it.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment      $comment Comment being deleted.
+	 * @param WP_REST_Request $request Request object.
+	 * @return string 'edit', 'view', or an empty string if the user cannot read the comment.
+	 */
+	private function get_delete_response_context( WP_Comment $comment, WP_REST_Request $request ): string {
+		if ( $this->check_edit_permission( $comment ) ) {
+			return 'edit';
+		}
+
+		if ( ! $this->check_read_permission( $comment, $request ) ) {
+			return '';
+		}
+
+		if ( ! $this->can_read_comment_post( $comment, $request ) ) {
+			return '';
+		}
+
+		return 'view';
+	}
+
+	/**
+	 * Checks whether a comment's type takes any of the given actions out of the default capability model.
+	 *
+	 * An action is the type's own when its meta capability or either plural
+	 * primitive is renamed (`edit_comment`, `edit_comments`, `edit_others_comments`,
+	 * and the delete equivalents), or for moderation `moderate_comments`, as in
+	 * map_meta_cap(). XML-RPC applies the same rule. Notes, reactions and
+	 * unregistered types always use the default model here.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment $comment Comment object.
+	 * @param string[]   $actions Optional. Any of 'edit', 'delete' and 'moderate'. Default all three.
+	 * @return bool Whether the type overrides any of the actions.
+	 */
+	private function has_comment_type_capabilities( WP_Comment $comment, array $actions = array( 'edit', 'delete', 'moderate' ) ): bool {
+		$type = strtolower( $comment->comment_type );
+
+		if ( in_array( $type, array( 'note', 'reaction' ), true ) ) {
+			return false;
+		}
+
+		$comment_type = get_comment_type_object( $type );
+
+		if ( ! $comment_type ) {
+			return false;
+		}
+
+		$action_caps = array(
+			'edit'     => array( 'edit_comment', 'edit_comments', 'edit_others_comments' ),
+			'delete'   => array( 'delete_comment', 'delete_comments', 'delete_others_comments' ),
+			'moderate' => array( 'moderate_comments' ),
+		);
+
+		foreach ( $actions as $action ) {
+			foreach ( $action_caps[ $action ] ?? array() as $cap ) {
+				if ( isset( $comment_type->cap->$cap ) && $cap !== $comment_type->cap->$cap ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Checks whether the post a comment belongs to can be read.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment      $comment Comment object.
+	 * @param WP_REST_Request $request Request data to check.
+	 * @return bool Whether the comment's post can be read. True for an orphaned comment.
+	 */
+	private function can_read_comment_post( WP_Comment $comment, $request ): bool {
+		if ( empty( $comment->comment_post_ID ) ) {
+			return true;
+		}
+
+		$post = get_post( (int) $comment->comment_post_ID );
+
+		return ! $post || $this->check_read_post_permission( $post, $request );
+	}
+
+	/**
+	 * Checks whether a status request could change a comment's status.
+	 *
+	 * Only a value naming the stored status is a no-op. Anything else, including
+	 * `unspam` and `untrash`, which restore a stored status or hold the comment
+	 * whatever its current status, counts as a change.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param mixed      $new_status Requested comment status.
+	 * @param WP_Comment $comment    Comment object.
+	 * @return bool Whether the status could change.
+	 */
+	private function is_comment_status_change( $new_status, WP_Comment $comment ): bool {
+		if ( ! is_string( $new_status ) && ! is_int( $new_status ) ) {
+			return true;
+		}
+
+		$unchanged = array(
+			'1'     => array( 'approved', 'approve', '1' ),
+			'0'     => array( 'hold', '0' ),
+			'spam'  => array( 'spam' ),
+			'trash' => array( 'trash' ),
+		);
+
+		$current = $comment->comment_approved;
+
+		return ! isset( $unchanged[ $current ] ) || ! in_array( (string) $new_status, $unchanged[ $current ], true );
 	}
 
 	/**
@@ -2901,6 +3146,52 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 				__( 'A note reply must be attached to a note on the same post.' ),
 				array( 'status' => 400 )
 			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Checks that a comment other than a note can be threaded under a parent.
+	 *
+	 * The parent must be a visible comment on the same post that is neither a
+	 * note nor a reaction, and must not be the comment itself or one of its
+	 * replies.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param int $comment_id ID of the comment being updated.
+	 * @param int $parent_id  ID of the new parent comment.
+	 * @param int $post_id    ID of the post the comment will be on.
+	 * @return true|WP_Error True if the parent is valid, WP_Error otherwise.
+	 */
+	private function check_comment_parent( int $comment_id, int $parent_id, int $post_id ) {
+		$error = new WP_Error(
+			'rest_comment_invalid_parent',
+			__( 'A reply must be attached to a comment on the same post.' ),
+			array( 'status' => 400 )
+		);
+
+		$parent = get_comment( $parent_id );
+
+		if (
+			! $parent ||
+			(int) $parent->comment_post_ID !== $post_id ||
+			in_array( $parent->comment_type, array( 'note', 'reaction' ), true ) ||
+			in_array( $parent->comment_approved, array( 'trash', 'spam' ), true )
+		) {
+			return $error;
+		}
+
+		// Walk up from the parent to refuse the comment itself or one of its replies.
+		$visited = array();
+		while ( $parent && ! isset( $visited[ (int) $parent->comment_ID ] ) ) {
+			if ( (int) $parent->comment_ID === $comment_id ) {
+				return $error;
+			}
+
+			$visited[ (int) $parent->comment_ID ] = true;
+			$parent                               = $parent->comment_parent ? get_comment( (int) $parent->comment_parent ) : null;
 		}
 
 		return true;

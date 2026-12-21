@@ -114,6 +114,27 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * A note stored with a mixed-case type still takes edit access to its post,
+	 * since map_meta_cap() looks the type up case-insensitively.
+	 *
+	 * @ticket 66734
+	 *
+	 * @covers ::map_meta_cap
+	 */
+	public function test_mixed_case_note_type_still_requires_edit_access_to_the_post(): void {
+		$comment_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID' => self::$admin_post_id,
+				'comment_type'    => 'Note',
+				'user_id'         => self::$author_id,
+			)
+		);
+
+		$this->assertFalse( user_can( self::$author_id, 'edit_comment', $comment_id ), 'Editing should need edit access to the post.' );
+		$this->assertFalse( user_can( self::$author_id, 'delete_comment', $comment_id ), 'Deleting should need edit access to the post.' );
+	}
+
+	/**
 	 * @ticket 66734
 	 */
 	public function test_author_can_update_and_delete_own_note_on_own_post(): void {
