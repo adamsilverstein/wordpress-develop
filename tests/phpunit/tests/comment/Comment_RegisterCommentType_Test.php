@@ -1013,6 +1013,237 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A base whose meta capabilities core already maps falls back to the default base.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 * @covers ::_is_reserved_comment_type_meta_cap
+	 *
+	 * @dataProvider data_colliding_capability_types
+	 *
+	 * @param string|string[] $capability_type Capability type whose meta capabilities collide.
+	 */
+	public function test_get_comment_type_capabilities_falls_back_for_colliding_capability_type( $capability_type ): void {
+		$this->setExpectedIncorrectUsage( 'register_comment_type' );
+
+		$args = (object) array(
+			'capability_type' => $capability_type,
+			'capabilities'    => array(),
+		);
+		$caps = get_comment_type_capabilities( $args );
+
+		$this->assertSame( 'edit_comment', $caps->edit_comment );
+		$this->assertSame( 'delete_comment', $caps->delete_comment );
+		$this->assertSame( 'edit_comments', $caps->edit_comments, 'The plural base should fall back too.' );
+		$this->assertSame( array( 'comment', 'comments' ), $args->capability_type );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{ string|string[] }>
+	 */
+	public function data_colliding_capability_types(): array {
+		return array(
+			'post'          => array( 'post' ),
+			'page'          => array( 'page' ),
+			'user'          => array( 'user' ),
+			'term'          => array( 'term' ),
+			'site'          => array( 'site' ),
+			'app_password'  => array( 'app_password' ),
+			'post_meta'     => array( 'post_meta' ),
+			'comment_meta'  => array( 'comment_meta' ),
+			'block_binding' => array( 'block_binding' ),
+			'post as array' => array( array( 'post', 'stories' ) ),
+		);
+	}
+
+	/**
+	 * Registering a type with a colliding base stores the default base.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers WP_Comment_Type::set_props
+	 */
+	public function test_register_comment_type_with_colliding_capability_type_uses_default(): void {
+		$this->setExpectedIncorrectUsage( 'register_comment_type' );
+
+		$comment_type = register_comment_type( 'foo', array( 'capability_type' => 'user' ) );
+
+		$this->assertInstanceOf( 'WP_Comment_Type', $comment_type );
+		$this->assertSame( 'comment', $comment_type->capability_type );
+		$this->assertSame( 'edit_comment', $comment_type->cap->edit_comment );
+	}
+
+	/**
+	 * A comment type registered after a post type cannot reuse the post type's meta capabilities.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 * @covers ::_is_reserved_comment_type_meta_cap
+	 */
+	public function test_get_comment_type_capabilities_falls_back_for_post_type_meta_caps(): void {
+		$this->setExpectedIncorrectUsage( 'register_comment_type' );
+
+		register_post_type(
+			'sec_widget',
+			array(
+				'capability_type' => 'sec_widget',
+				'map_meta_cap'    => true,
+			)
+		);
+
+		$caps = get_comment_type_capabilities(
+			(object) array(
+				'capability_type' => 'sec_widget',
+				'capabilities'    => array(),
+			)
+		);
+
+		unregister_post_type( 'sec_widget' );
+
+		$this->assertSame( 'edit_comment', $caps->edit_comment );
+		$this->assertSame( 'edit_comments', $caps->edit_comments );
+	}
+
+	/**
+	 * A meta capability override that core or a post type already maps is ignored.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 * @covers ::_is_reserved_comment_type_meta_cap
+	 *
+	 * @dataProvider data_colliding_meta_capability_overrides
+	 *
+	 * @param string $key        Generic meta capability key.
+	 * @param string $capability Colliding capability name.
+	 */
+	public function test_get_comment_type_capabilities_ignores_colliding_meta_capability_override( string $key, string $capability ): void {
+		$this->setExpectedIncorrectUsage( 'register_comment_type' );
+
+		$caps = get_comment_type_capabilities(
+			(object) array(
+				'capability_type' => 'review',
+				'capabilities'    => array( $key => $capability ),
+			)
+		);
+
+		$this->assertSame( str_replace( 'comment', 'review', $key ), $caps->$key );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{ string, string }>
+	 */
+	public function data_colliding_meta_capability_overrides(): array {
+		return array(
+			'edit_post'         => array( 'edit_comment', 'edit_post' ),
+			'delete_user'       => array( 'delete_comment', 'delete_user' ),
+			'edit_term'         => array( 'moderate_comment', 'edit_term' ),
+			'read_post'         => array( 'edit_comment', 'read_post' ),
+			'edit_comment_meta' => array( 'edit_comment', 'edit_comment_meta' ),
+			'edit_page'         => array( 'edit_comment', 'edit_page' ),
+		);
+	}
+
+	/**
+	 * The comment meta capabilities themselves stay available as overrides.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 */
+	public function test_get_comment_type_capabilities_allows_comment_meta_capability_overrides(): void {
+		$caps = get_comment_type_capabilities(
+			(object) array(
+				'capability_type' => 'review',
+				'capabilities'    => array(
+					'edit_comment'     => 'edit_comment',
+					'delete_comment'   => 'delete_comment',
+					'moderate_comment' => 'moderate_comment',
+				),
+			)
+		);
+
+		$this->assertSame( 'edit_comment', $caps->edit_comment );
+		$this->assertSame( 'delete_comment', $caps->delete_comment );
+		$this->assertSame( 'moderate_comment', $caps->moderate_comment );
+	}
+
+	/**
+	 * Primitive capabilities may be shared with a post type or with core, by design.
+	 *
+	 * Only meta capabilities are resolved against an object, so only they are guarded.
+	 * A plural name shared with a post type grants both to the same roles.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 */
+	public function test_get_comment_type_capabilities_allows_shared_primitive_capabilities(): void {
+		register_post_type(
+			'sec_widget',
+			array(
+				'capability_type' => 'sec_widget',
+				'map_meta_cap'    => false,
+			)
+		);
+
+		$caps = get_comment_type_capabilities(
+			(object) array(
+				'capability_type' => 'sec_widget',
+				'capabilities'    => array(
+					'moderate_comments' => 'edit_others_posts',
+				),
+			)
+		);
+
+		unregister_post_type( 'sec_widget' );
+
+		$this->assertSame( 'edit_sec_widget', $caps->edit_comment, 'Meta capabilities a post type does not map stay available.' );
+		$this->assertSame( 'edit_sec_widgets', $caps->edit_comments, 'A primitive shared with a post type should be kept.' );
+		$this->assertSame( 'edit_others_posts', $caps->moderate_comments, 'A core primitive should be kept.' );
+	}
+
+	/**
+	 * Every meta capability map_meta_cap() handles, other than the comment ones, is reserved.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::_is_reserved_comment_type_meta_cap
+	 */
+	public function test_reserved_meta_caps_cover_map_meta_cap(): void {
+		$function = new ReflectionFunction( 'map_meta_cap' );
+		$source   = implode(
+			'',
+			array_slice(
+				file( $function->getFileName() ),
+				$function->getStartLine() - 1,
+				$function->getEndLine() - $function->getStartLine() + 1
+			)
+		);
+
+		preg_match_all( "/^\s*case '([a-z_]+)':/m", $source, $matches );
+
+		$cases = array_diff( $matches[1], array( 'edit_comment', 'delete_comment', 'moderate_comment' ) );
+		$this->assertNotEmpty( $cases, 'The map_meta_cap() cases should be found.' );
+
+		$missing = array_filter(
+			$cases,
+			static function ( string $capability ): bool {
+				return ! _is_reserved_comment_type_meta_cap( $capability );
+			}
+		);
+
+		$this->assertSame( array(), array_values( $missing ), 'Every map_meta_cap() case should be reserved.' );
+		$this->assertFalse( _is_reserved_comment_type_meta_cap( 'edit_comment' ), 'The comment meta capabilities should not be reserved.' );
+	}
+
+	/**
 	 * A filter returning malformed capability arguments does not break registration.
 	 *
 	 * @ticket 35214

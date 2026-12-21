@@ -765,9 +765,11 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  * The capabilities are advisory: map_meta_cap() does not consult them yet, and
  * most of the generated names are not granted to any default role.
  *
- * Do not reuse a post type's `capability_type` as the base. A base of 'post'
- * generates `edit_comment => 'edit_post'`, which map_meta_cap() resolves
- * against a post with the comment's ID.
+ * A meta capability that core or an already registered post type maps, such as
+ * `edit_post` from a base of 'post', would be resolved against the wrong object.
+ * A base that generates one falls back to 'comment', and an override naming one
+ * is ignored. Primitive capabilities are not checked: a plural name shared with
+ * a post type, such as `edit_reviews`, is granted together with it.
  *
  * Normalizes the `capability_type` property of `$args` to its array form. An
  * invalid `capability_type` falls back to 'comment', and invalid `capabilities`
@@ -832,6 +834,27 @@ function get_comment_type_capabilities( $args ): stdClass {
 		$plural_base   = 'comments';
 	}
 
+	// A meta capability that already means something else would be checked against the wrong object.
+	foreach ( array( 'edit_', 'delete_', 'moderate_' ) as $prefix ) {
+		if ( _is_reserved_comment_type_meta_cap( $prefix . $singular_base ) ) {
+			_doing_it_wrong(
+				'register_comment_type',
+				sprintf(
+					/* translators: 1: capability_type, 2: Capability name, 3: comment */
+					__( 'The %1$s argument generates the %2$s capability, which is already mapped by core or by a post type. The default %3$s was used instead.' ),
+					'<code>capability_type</code>',
+					'<code>' . esc_html( $prefix . $singular_base ) . '</code>',
+					'<code>comment</code>'
+				),
+				'7.3.0'
+			);
+
+			$singular_base = 'comment';
+			$plural_base   = 'comments';
+			break;
+		}
+	}
+
 	$args->capability_type = array( $singular_base, $plural_base );
 
 	$capabilities = array(
@@ -867,11 +890,25 @@ function get_comment_type_capabilities( $args ): stdClass {
 	$ignored = array();
 
 	foreach ( $overrides as $key => $capability ) {
-		if ( is_string( $key ) && isset( $capabilities[ $key ] ) && is_string( $capability ) && '' !== $capability ) {
-			$capabilities[ $key ] = $capability;
-		} else {
+		if ( ! is_string( $key ) || ! isset( $capabilities[ $key ] ) || ! is_string( $capability ) || '' === $capability ) {
 			$ignored[] = $key;
+			continue;
 		}
+
+		if ( in_array( $key, array( 'edit_comment', 'delete_comment', 'moderate_comment' ), true ) && _is_reserved_comment_type_meta_cap( $capability ) ) {
+			_doing_it_wrong(
+				'register_comment_type',
+				sprintf(
+					/* translators: %s: Capability name. */
+					__( 'The %s capability is already mapped by core or by a post type, so it cannot be a comment type meta capability. The override was ignored.' ),
+					'<code>' . esc_html( $capability ) . '</code>'
+				),
+				'7.3.0'
+			);
+			continue;
+		}
+
+		$capabilities[ $key ] = $capability;
 	}
 
 	if ( $ignored ) {
@@ -889,6 +926,121 @@ function get_comment_type_capabilities( $args ): stdClass {
 	}
 
 	return (object) $capabilities;
+}
+
+/**
+ * Determines whether a capability name cannot be used as a comment type meta capability.
+ *
+ * Reserved names are the meta capabilities map_meta_cap() already handles, other than
+ * the comment ones, and those registered by post types. map_meta_cap() resolves them
+ * before it could reach a comment type, against a post, user, term, or other object
+ * whose ID matches the comment's.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @global array<string, string> $post_type_meta_caps Post type meta capabilities.
+ *
+ * @param string $capability Capability name.
+ * @return bool Whether the capability name is reserved.
+ */
+function _is_reserved_comment_type_meta_cap( string $capability ): bool {
+	global $post_type_meta_caps;
+
+	if ( isset( $post_type_meta_caps[ $capability ] ) ) {
+		return true;
+	}
+
+	// Keep in sync with the cases in map_meta_cap().
+	$core_meta_caps = array(
+		'remove_user',
+		'promote_user',
+		'add_users',
+		'edit_user',
+		'edit_users',
+		'delete_post',
+		'delete_page',
+		'edit_post',
+		'edit_page',
+		'read_post',
+		'read_page',
+		'publish_post',
+		'edit_post_meta',
+		'delete_post_meta',
+		'add_post_meta',
+		'edit_comment_meta',
+		'delete_comment_meta',
+		'add_comment_meta',
+		'edit_term_meta',
+		'delete_term_meta',
+		'add_term_meta',
+		'edit_user_meta',
+		'delete_user_meta',
+		'add_user_meta',
+		'unfiltered_upload',
+		'edit_css',
+		'unfiltered_html',
+		'edit_files',
+		'edit_plugins',
+		'edit_themes',
+		'update_plugins',
+		'delete_plugins',
+		'install_plugins',
+		'upload_plugins',
+		'update_themes',
+		'delete_themes',
+		'install_themes',
+		'upload_themes',
+		'update_core',
+		'install_languages',
+		'update_languages',
+		'activate_plugins',
+		'deactivate_plugins',
+		'activate_plugin',
+		'deactivate_plugin',
+		'resume_plugin',
+		'resume_theme',
+		'delete_user',
+		'delete_users',
+		'create_users',
+		'manage_links',
+		'customize',
+		'delete_site',
+		'edit_term',
+		'delete_term',
+		'assign_term',
+		'manage_post_tags',
+		'edit_categories',
+		'edit_post_tags',
+		'delete_categories',
+		'delete_post_tags',
+		'assign_categories',
+		'assign_post_tags',
+		'create_sites',
+		'delete_sites',
+		'manage_network',
+		'manage_sites',
+		'manage_network_users',
+		'manage_network_plugins',
+		'manage_network_themes',
+		'manage_network_options',
+		'upgrade_network',
+		'setup_network',
+		'update_php',
+		'update_https',
+		'export_others_personal_data',
+		'erase_others_personal_data',
+		'manage_privacy_options',
+		'create_app_password',
+		'list_app_passwords',
+		'read_app_password',
+		'edit_app_password',
+		'delete_app_passwords',
+		'delete_app_password',
+		'edit_block_binding',
+	);
+
+	return in_array( $capability, $core_meta_caps, true );
 }
 
 /**
