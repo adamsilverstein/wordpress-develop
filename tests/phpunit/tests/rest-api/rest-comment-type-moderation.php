@@ -664,6 +664,20 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Dispatches a REST request that changes a comment's parent.
+	 *
+	 * @param int $comment_id Comment to update.
+	 * @param int $parent_id  New parent comment ID.
+	 * @return WP_REST_Response
+	 */
+	private function dispatch_reparent( int $comment_id, int $parent_id ): WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/wp/v2/comments/' . $comment_id );
+		$request->set_param( 'parent', $parent_id );
+
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
 	 * The type's own edit primitive lets authors edit their comments, but not
 	 * moderate them, or pre-moderation of the type could be bypassed.
 	 *
@@ -898,5 +912,79 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 
 		$this->assertSame( 403, $this->dispatch_get( $comment_id )->get_status(), 'Read' );
 		$this->assertErrorResponse( 'rest_cannot_edit', $this->dispatch_update( $comment_id ), 403 );
+	}
+
+	/**
+	 * @ticket 35214
+	 */
+	public function test_review_moderator_cannot_reparent_review_to_comment_on_another_post(): void {
+		$comment_id = $this->make_comment( 'review' );
+		$parent_id  = $this->make_comment( 'comment', $this->make_private_post() );
+		wp_set_current_user( self::$review_moderator_id );
+
+		$response = $this->dispatch_reparent( $comment_id, $parent_id );
+
+		$this->assertErrorResponse( 'rest_comment_invalid_parent', $response, 400 );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
+	}
+
+	/**
+	 * @ticket 35214
+	 */
+	public function test_global_moderator_cannot_reparent_comment_to_comment_on_another_post(): void {
+		$comment_id = $this->make_comment( 'comment' );
+		$parent_id  = $this->make_comment( 'comment', self::factory()->post->create() );
+		wp_set_current_user( self::$admin_id );
+
+		$response = $this->dispatch_reparent( $comment_id, $parent_id );
+
+		$this->assertErrorResponse( 'rest_comment_invalid_parent', $response, 400 );
+	}
+
+	/**
+	 * @ticket 35214
+	 */
+	public function test_global_moderator_cannot_reparent_comment_to_missing_comment(): void {
+		$comment_id = $this->make_comment( 'comment' );
+		wp_set_current_user( self::$admin_id );
+
+		$response = $this->dispatch_reparent( $comment_id, PHP_INT_MAX );
+
+		$this->assertErrorResponse( 'rest_comment_invalid_parent', $response, 400 );
+	}
+
+	/**
+	 * @ticket 35214
+	 */
+	public function test_global_moderator_can_reparent_comment_on_same_post(): void {
+		$comment_id = $this->make_comment( 'comment' );
+		$parent_id  = $this->make_comment( 'comment' );
+		wp_set_current_user( self::$admin_id );
+
+		$response = $this->dispatch_reparent( $comment_id, $parent_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( (string) $parent_id, get_comment( $comment_id )->comment_parent );
+	}
+
+	/**
+	 * @ticket 35214
+	 */
+	public function test_review_moderator_can_detach_review_from_parent(): void {
+		$parent_id  = $this->make_comment( 'review' );
+		$comment_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_type'     => 'review',
+				'comment_approved' => '1',
+				'comment_parent'   => $parent_id,
+			)
+		);
+		wp_set_current_user( self::$review_moderator_id );
+
+		$response = $this->dispatch_reparent( $comment_id, 0 );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
 	}
 }

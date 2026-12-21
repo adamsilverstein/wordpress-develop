@@ -1276,6 +1276,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Updates a comment.
 	 *
 	 * @since 4.7.0
+	 * @since 7.3.0 A changed parent must be a comment on the same post.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return WP_REST_Response|WP_Error Response object on success, or error object on failure.
@@ -1324,6 +1325,22 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 					return new WP_Error(
 						'rest_comment_has_children',
 						__( 'A note with replies or reactions cannot be moved to another post.' ),
+						array( 'status' => 400 )
+					);
+				}
+			}
+		} else {
+			$post_id   = isset( $request['post'] ) ? absint( $request['post'] ) : (int) $comment->comment_post_ID;
+			$parent_id = isset( $request['parent'] ) ? absint( $request['parent'] ) : (int) $comment->comment_parent;
+
+			// A reply must stay on its parent's post, which update does not otherwise check.
+			if ( $parent_id && ( $post_id !== (int) $comment->comment_post_ID || $parent_id !== (int) $comment->comment_parent ) ) {
+				$parent = get_comment( $parent_id );
+
+				if ( ! $parent || $parent_id === (int) $id || (int) $parent->comment_post_ID !== $post_id ) {
+					return new WP_Error(
+						'rest_comment_invalid_parent',
+						__( 'A reply must be attached to a comment on the same post.' ),
 						array( 'status' => 400 )
 					);
 				}
