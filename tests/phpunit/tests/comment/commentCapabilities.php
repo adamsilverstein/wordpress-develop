@@ -629,4 +629,34 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'edit_tips', (array) $comment_type_meta_caps );
 		$this->assertTrue( user_can( self::$admin_id, 'moderate_comments' ) );
 	}
+
+	/**
+	 * A post type registered after a comment type takes over shared meta
+	 * capability names, as it does when registered first, and gives them back
+	 * when unregistered.
+	 *
+	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_post_type
+	 */
+	public function test_post_type_registered_later_takes_over_shared_meta_cap_names(): void {
+		global $comment_type_meta_caps;
+
+		register_comment_type( 'book_note', array( 'capability_type' => 'book' ) );
+		register_post_type(
+			'book',
+			array(
+				'capability_type' => 'book',
+				'map_meta_cap'    => true,
+			)
+		);
+
+		$this->assertArrayNotHasKey( 'edit_book', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'delete_book', (array) $comment_type_meta_caps );
+		$this->assertSame( 'moderate_comment', ( (array) $comment_type_meta_caps )['moderate_book'] ?? null );
+
+		unregister_post_type( 'book' );
+
+		$this->assertSame( 'edit_comment', ( (array) $comment_type_meta_caps )['edit_book'] ?? null );
+	}
 }

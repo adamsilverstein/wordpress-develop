@@ -1969,6 +1969,9 @@ function unregister_post_type( $post_type ) {
 		}
 	}
 
+	// Return names this post type took over to the comment types that declare them.
+	_rebuild_comment_type_meta_capabilities();
+
 	/**
 	 * Fires after a post type was unregistered.
 	 *
@@ -2031,9 +2034,12 @@ function unregister_post_type( $post_type ) {
  *
  * @since 3.0.0
  * @since 5.4.0 'delete_posts' is included in default capabilities.
+ * @since 7.3.0 Removes comment type meta capability translations with the same names.
  *
  * @see register_post_type()
  * @see map_meta_cap()
+ *
+ * @global array<string, string> $comment_type_meta_caps Comment type meta capabilities.
  *
  * @param object $args Post type registration arguments.
  * @return stdClass {
@@ -2099,7 +2105,27 @@ function get_post_type_capabilities( $args ) {
 
 	// Remember meta capabilities for future reference.
 	if ( $args->map_meta_cap ) {
+		global $comment_type_meta_caps;
+
 		_post_type_meta_capabilities( $capabilities );
+
+		// Post type names take precedence, so a comment type registered earlier gives them up.
+		foreach ( array( 'read_post', 'delete_post', 'edit_post' ) as $core ) {
+			$custom = $capabilities[ $core ];
+
+			if ( is_string( $custom ) && isset( $comment_type_meta_caps[ $custom ] ) ) {
+				_doing_it_wrong(
+					'register_post_type',
+					sprintf(
+						/* translators: %s: Capability name. */
+						__( 'The meta capability "%s" is already registered for a comment type and now resolves for the post type.' ),
+						$custom
+					),
+					'7.3.0'
+				);
+				unset( $comment_type_meta_caps[ $custom ] );
+			}
+		}
 	}
 
 	return (object) $capabilities;
