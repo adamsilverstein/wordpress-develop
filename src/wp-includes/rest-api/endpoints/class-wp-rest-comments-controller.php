@@ -1298,12 +1298,13 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		/*
-		 * Resolving or reopening a note only writes its status. Going through
-		 * prepare_item_for_database() and wp_update_comment() would overwrite the
-		 * note's IP address and user agent with the requester's and re-filter its
-		 * content with the requester's kses rules.
+		 * A user who resolves or reopens a note they cannot edit only writes its
+		 * status. Going through prepare_item_for_database() and wp_update_comment()
+		 * would overwrite the note's IP address and user agent with the
+		 * requester's and re-filter its content with the requester's kses rules.
+		 * Users who can edit the note keep the regular path and its hooks.
 		 */
-		$is_resolution = $this->is_note_resolution_request( $comment, $request );
+		$is_resolution = ! $this->check_edit_permission( $comment ) && $this->is_note_resolution_request( $comment, $request );
 		$prepared_args = $is_resolution ? array() : $this->prepare_item_for_database( $request );
 
 		if ( is_wp_error( $prepared_args ) ) {

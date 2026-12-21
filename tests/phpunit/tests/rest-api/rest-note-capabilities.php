@@ -427,6 +427,23 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * A user who can edit the note resolves it through the regular update path, so its hooks still fire.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_resolving_own_note_goes_through_the_regular_update_path(): void {
+		$preprocess = new MockAction();
+		add_filter( 'rest_preprocess_comment', array( $preprocess, 'filter' ) );
+
+		wp_set_current_user( self::$author_id );
+		$note_id = $this->make_note( self::$author_id );
+
+		$this->assertSame( 200, $this->dispatch_status( $note_id, 'approved' )->get_status() );
+		$this->assertSame( '1', get_comment( $note_id )->comment_approved ?? null );
+		$this->assertSame( 1, $preprocess->get_call_count() );
+	}
+
+	/**
 	 * @ticket 66734
 	 */
 	public function test_only_the_reactor_can_delete_a_reaction(): void {
