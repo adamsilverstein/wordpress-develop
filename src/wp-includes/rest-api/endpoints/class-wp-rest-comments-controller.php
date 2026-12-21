@@ -1214,12 +1214,13 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		/*
-		 * A type with its own capabilities separates editing from moderation, so
-		 * its edit primitives must not approve, hold, spam or trash a comment.
+		 * A type with its own edit or moderation capabilities separates editing from
+		 * moderation, so its edit primitives must not approve, hold, spam or trash a
+		 * comment.
 		 */
 		if (
 			isset( $request['status'] ) &&
-			$this->has_comment_type_capabilities( $comment ) &&
+			$this->has_comment_type_capabilities( $comment, array( 'edit', 'moderate' ) ) &&
 			$this->is_comment_status_change( $request['status'], $comment ) &&
 			! current_user_can( 'moderate_comment', $comment->comment_ID )
 		) {
@@ -2633,16 +2634,18 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	}
 
 	/**
-	 * Checks whether a comment's type has its own edit or moderation capabilities.
+	 * Checks whether a comment's type takes any of the given actions out of the default capability model.
 	 *
+	 * Uses the rule of map_meta_cap(), see _comment_type_uses_own_capabilities().
 	 * Notes and reactions are excluded; they are gated by their own rules.
 	 *
 	 * @since 7.3.0
 	 *
 	 * @param WP_Comment $comment Comment object.
-	 * @return bool Whether the comment's type has its own capabilities.
+	 * @param string[]   $actions Optional. Any of 'edit', 'delete' and 'moderate'. Default all three.
+	 * @return bool Whether the type uses its own capabilities for any of the actions.
 	 */
-	private function has_comment_type_capabilities( WP_Comment $comment ): bool {
+	private function has_comment_type_capabilities( WP_Comment $comment, array $actions = array( 'edit', 'delete', 'moderate' ) ): bool {
 		$type = strtolower( $comment->comment_type );
 
 		if ( in_array( $type, array( 'note', 'reaction' ), true ) ) {
@@ -2651,12 +2654,13 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 
 		$comment_type = get_comment_type_object( $type );
 
-		if ( ! $comment_type ) {
-			return false;
+		foreach ( $actions as $action ) {
+			if ( _comment_type_uses_own_capabilities( $comment_type, $action ) ) {
+				return true;
+			}
 		}
 
-		return 'edit_comment' !== $comment_type->cap->edit_comment
-			|| 'moderate_comments' !== $comment_type->cap->moderate_comments;
+		return false;
 	}
 
 	/**
