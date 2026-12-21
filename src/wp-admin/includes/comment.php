@@ -49,6 +49,8 @@ function comment_exists( $comment_author, $comment_date, $timezone = 'blog' ) {
  * @since 7.1.0 The comment parent can be updated via `$_POST['comment_parent']`.
  * @since 7.1.5 Moving a comment to another post is checked against the user's capabilities,
  *              and the comment type can no longer be changed.
+ * @since 7.3.0 A status change is checked against the user's capability to moderate the comment,
+ *              and dropped if not allowed.
  *
  * @return int|WP_Error The value 1 if the comment was updated, 0 if not updated.
  *                      A WP_Error object on failure.
@@ -92,6 +94,46 @@ function edit_comment() {
 	 */
 	if ( $comment && isset( $_POST['comment_type'] ) && $_POST['comment_type'] !== $comment->comment_type ) {
 		return new WP_Error( 'comment_type_invalid', __( 'The comment type cannot be changed.' ) );
+	}
+
+	/*
+	 * Editing a comment does not imply moderating it. A status change is checked
+	 * like the matching moderation actions and dropped if not allowed, so the rest
+	 * of the edit is still saved.
+	 */
+	if ( $comment && isset( $_POST['comment_approved'] ) ) {
+		$new_status = is_scalar( $_POST['comment_approved'] ) ? (string) $_POST['comment_approved'] : '';
+		$new_status = array(
+			'approve' => '1',
+			'hold'    => '0',
+		)[ $new_status ] ?? $new_status;
+
+		if ( $new_status !== $comment->comment_approved ) {
+			$actions = array();
+
+			if ( 'trash' === $comment->comment_approved ) {
+				$actions[] = 'untrash';
+			} elseif ( 'spam' === $comment->comment_approved ) {
+				$actions[] = 'unspam';
+			}
+
+			if ( 'trash' === $new_status ) {
+				$actions[] = 'trash';
+			} elseif ( 'spam' === $new_status ) {
+				$actions[] = 'spam';
+			} elseif ( '0' === $new_status ) {
+				$actions[] = 'unapprove';
+			} else {
+				$actions[] = 'approve';
+			}
+
+			foreach ( $actions as $action ) {
+				if ( ! _wp_current_user_can_manage_comment( $comment, $action ) ) {
+					unset( $_POST['comment_approved'] );
+					break;
+				}
+			}
+		}
 	}
 
 	/*
