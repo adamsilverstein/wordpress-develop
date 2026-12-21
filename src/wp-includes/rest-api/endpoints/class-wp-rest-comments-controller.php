@@ -1460,6 +1460,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Deletes a comment.
 	 *
 	 * @since 4.7.0
+	 * @since 7.3.0 The response only includes what the current user can read.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return WP_REST_Response|WP_Error Response object on success, or error object on failure.
@@ -1484,16 +1485,19 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		 */
 		$supports_trash = apply_filters( 'rest_comment_trashable', ( EMPTY_TRASH_DAYS > 0 ), $comment );
 
-		$request->set_param( 'context', 'edit' );
+		$context = $this->get_delete_response_context( $comment, $request );
+		if ( '' !== $context ) {
+			$request->set_param( 'context', $context );
+		}
 
 		if ( $force ) {
-			$previous = $this->prepare_item_for_response( $comment, $request );
+			$previous = '' !== $context ? $this->prepare_item_for_response( $comment, $request )->get_data() : array( 'id' => (int) $comment->comment_ID );
 			$result   = wp_delete_comment( $comment->comment_ID, true );
 			$response = new WP_REST_Response();
 			$response->set_data(
 				array(
 					'deleted'  => true,
-					'previous' => $previous->get_data(),
+					'previous' => $previous,
 				)
 			);
 		} else {
@@ -1515,9 +1519,19 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 				);
 			}
 
-			$result   = wp_trash_comment( $comment->comment_ID );
-			$comment  = get_comment( $comment->comment_ID );
-			$response = $this->prepare_item_for_response( $comment, $request );
+			$result = wp_trash_comment( $comment->comment_ID );
+
+			if ( '' !== $context ) {
+				$comment  = get_comment( $comment->comment_ID );
+				$response = $this->prepare_item_for_response( $comment, $request );
+			} else {
+				$response = new WP_REST_Response(
+					array(
+						'id'     => (int) $comment->comment_ID,
+						'status' => 'trash',
+					)
+				);
+			}
 		}
 
 		if ( ! $result ) {
@@ -2601,6 +2615,34 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		return current_user_can( 'delete_comment', $comment->comment_ID );
+	}
+
+	/**
+	 * Gets the context a delete response may use for the current user.
+	 *
+	 * Permission to delete a comment does not imply permission to read it.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment      $comment Comment being deleted.
+	 * @param WP_REST_Request $request Request object.
+	 * @return string 'edit', 'view', or an empty string if the user cannot read the comment.
+	 */
+	private function get_delete_response_context( WP_Comment $comment, WP_REST_Request $request ): string {
+		if ( $this->check_edit_permission( $comment ) ) {
+			return 'edit';
+		}
+
+		if ( ! $this->check_read_permission( $comment, $request ) ) {
+			return '';
+		}
+
+		$post = $comment->comment_post_ID ? get_post( (int) $comment->comment_post_ID ) : null;
+		if ( $post && ! $this->check_read_post_permission( $post, $request ) ) {
+			return '';
+		}
+
+		return 'view';
 	}
 
 	/**

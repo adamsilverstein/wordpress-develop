@@ -9,6 +9,7 @@
  * @covers WP_REST_Comments_Controller::check_delete_permission
  * @covers WP_REST_Comments_Controller::delete_item_permissions_check
  * @covers WP_REST_Comments_Controller::update_item_permissions_check
+ * @covers WP_REST_Comments_Controller::delete_item
  */
 class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 
@@ -269,5 +270,119 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * Creates a held review with private author data on a private post.
+	 *
+	 * @return int The new comment ID.
+	 */
+	private function make_private_review(): int {
+		$post_id = self::factory()->post->create(
+			array(
+				'post_author' => self::$author_id,
+				'post_status' => 'private',
+			)
+		);
+
+		return self::factory()->comment->create(
+			array(
+				'comment_post_ID'      => $post_id,
+				'comment_type'         => 'review',
+				'comment_approved'     => '0',
+				'comment_author_email' => 'secret@example.org',
+				'comment_author_IP'    => '203.0.113.9',
+				'comment_content'      => 'Private review text.',
+			)
+		);
+	}
+
+	/**
+	 * A user who may delete but not read a comment gets only its ID back.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_force_delete_response_is_minimal_for_user_who_cannot_read_comment(): void {
+		wp_set_current_user( self::$review_deleter_id );
+
+		$comment_id = $this->make_private_review();
+		$response   = $this->dispatch_delete( $comment_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'deleted'  => true,
+				'previous' => array( 'id' => $comment_id ),
+			),
+			$response->get_data()
+		);
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_trash_response_is_minimal_for_user_who_cannot_read_comment(): void {
+		wp_set_current_user( self::$review_deleter_id );
+
+		$comment_id = $this->make_private_review();
+		$request    = new WP_REST_Request( 'DELETE', '/wp/v2/comments/' . $comment_id );
+		$response   = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'id'     => $comment_id,
+				'status' => 'trash',
+			),
+			$response->get_data()
+		);
+		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * A user who may delete and read, but not edit, a comment gets the view context.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_delete_response_uses_view_context_for_user_who_cannot_edit_comment(): void {
+		wp_set_current_user( self::$review_deleter_id );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'review', self::$author_id ) );
+		$previous = $response->get_data()['previous'];
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertArrayHasKey( 'author_name', $previous );
+		$this->assertArrayNotHasKey( 'author_email', $previous );
+		$this->assertArrayNotHasKey( 'author_ip', $previous );
+		$this->assertArrayNotHasKey( 'raw', $previous['content'] );
+	}
+
+	/**
+	 * The default model still returns the edit context to anyone who may edit the comment.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_delete_response_uses_edit_context_for_post_author_on_default_comment(): void {
+		wp_set_current_user( self::$author_id );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'comment' ) );
+		$previous = $response->get_data()['previous'];
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertArrayHasKey( 'author_email', $previous );
+		$this->assertArrayHasKey( 'raw', $previous['content'] );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_delete_response_uses_edit_context_for_review_moderator(): void {
+		wp_set_current_user( self::$review_moderator_id );
+
+		$response = $this->dispatch_delete( $this->make_private_review() );
+		$previous = $response->get_data()['previous'];
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'secret@example.org', $previous['author_email'] );
 	}
 }
