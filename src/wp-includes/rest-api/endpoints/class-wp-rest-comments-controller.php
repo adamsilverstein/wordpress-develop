@@ -2620,7 +2620,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * @param WP_Comment $comment Note or reaction comment object.
 	 * @return bool Whether the current user can edit the comment's post.
 	 */
-	protected function check_note_post_permission( $comment ) {
+	protected function check_note_post_permission( WP_Comment $comment ): bool {
 		return _wp_user_can_edit_note_post( get_current_user_id(), $comment );
 	}
 
@@ -2639,7 +2639,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return bool Whether the request is a permitted resolve or reopen.
 	 */
-	protected function is_note_resolution_request( $comment, $request ) {
+	protected function is_note_resolution_request( WP_Comment $comment, WP_REST_Request $request ): bool {
 		if (
 			'note' !== $comment->comment_type ||
 			0 !== (int) $comment->comment_parent ||
