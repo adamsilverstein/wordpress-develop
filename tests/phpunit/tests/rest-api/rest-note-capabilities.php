@@ -405,6 +405,28 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Only a thread is resolved or reopened, so the exception does not cover replies.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_resolution_exception_does_not_apply_to_replies(): void {
+		$reply_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_type'     => 'note',
+				'comment_parent'   => $this->make_note( self::$author_id ),
+				'comment_approved' => '0',
+				'user_id'          => self::$admin_id,
+			)
+		);
+
+		wp_set_current_user( self::$author_id );
+
+		$this->assertErrorResponse( 'rest_cannot_edit', $this->dispatch_status( $reply_id, 'approved' ), 403 );
+		$this->assertSame( '0', get_comment( $reply_id )->comment_approved ?? null );
+	}
+
+	/**
 	 * @ticket 66734
 	 */
 	public function test_only_the_reactor_can_delete_a_reaction(): void {

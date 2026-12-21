@@ -2626,9 +2626,9 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 *
 	 * Anyone who can edit the post can resolve or reopen a thread on it, even
 	 * when the note itself belongs to somebody else. The request may carry
-	 * nothing but the status and parameters that shape the response, and only
-	 * an open or resolved note qualifies, so a trashed or spammed one cannot be
-	 * restored this way.
+	 * nothing but the status and parameters that shape the response or carry
+	 * the request, and only an open or resolved thread qualifies: not a reply,
+	 * and not a trashed or spammed note.
 	 *
 	 * @since 7.3.0
 	 *
@@ -2637,7 +2637,11 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * @return bool Whether the request is a permitted resolve or reopen.
 	 */
 	protected function is_note_resolution_request( $comment, $request ) {
-		if ( 'note' !== $comment->comment_type || ! in_array( $comment->comment_approved, array( '0', '1' ), true ) ) {
+		if (
+			'note' !== $comment->comment_type ||
+			0 !== (int) $comment->comment_parent ||
+			! in_array( $comment->comment_approved, array( '0', '1' ), true )
+		) {
 			return false;
 		}
 
