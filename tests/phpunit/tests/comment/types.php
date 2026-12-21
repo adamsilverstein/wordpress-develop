@@ -119,6 +119,25 @@ class Tests_Comment_Types extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @ticket 66731
+	 *
+	 * @covers ::register_comment_type
+	 */
+	public function test_register_comment_type_show_in_rest_should_default_to_false_for_internal_types(): void {
+		register_comment_type( 'internal_type', array( 'internal' => true ) );
+		$this->assertFalse( $this->get_registered_comment_type( 'internal_type' )->show_in_rest );
+
+		register_comment_type(
+			'internal_in_rest',
+			array(
+				'internal'     => true,
+				'show_in_rest' => true,
+			)
+		);
+		$this->assertTrue( $this->get_registered_comment_type( 'internal_in_rest' )->show_in_rest );
+	}
+
+	/**
 	 * @ticket 35214
 	 *
 	 * @covers ::register_comment_type

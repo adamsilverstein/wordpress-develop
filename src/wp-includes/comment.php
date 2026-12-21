@@ -442,7 +442,7 @@ function create_initial_comment_types(): void {
  *     @type bool       $show_in_rest Whether to expose this comment type in the REST API comment types
  *                                    discovery endpoint (`/wp/v2/comment-types`). Does not affect
  *                                    access to comments of this type via `/wp/v2/comments`.
- *                                    Default is the value of $public.
+ *                                    Default true when $public is true and $internal is false.
  *     @type bool       $_builtin     For internal core use only. Marks the type as native to
  *                                    WordPress, which blocks it from being re-registered or
  *                                    unregistered. Cannot be changed by the

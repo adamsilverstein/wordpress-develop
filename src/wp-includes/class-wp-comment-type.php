@@ -98,7 +98,7 @@ final class WP_Comment_Type {
 	 * Whether to expose this comment type in the `/wp/v2/comment-types` endpoint.
 	 *
 	 * Does not affect access to comments of this type via `/wp/v2/comments`.
-	 * Default is the value of $public.
+	 * Default true when $public is true and $internal is false.
 	 *
 	 * @since 7.3.0
 	 */
@@ -202,9 +202,9 @@ final class WP_Comment_Type {
 
 		$args = array_merge( $defaults, (array) $args );
 
-		// Unlike WP_Post_Type, there is no back-compat reason to default this to false.
+		// Discovery is public, so an internal type stays out of it unless it opts in.
 		if ( null === $args['show_in_rest'] ) {
-			$args['show_in_rest'] = $args['public'];
+			$args['show_in_rest'] = $args['public'] && ! $args['internal'];
 		}
 
 		$args['name']     = $this->name;
