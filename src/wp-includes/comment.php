@@ -770,9 +770,9 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  *
  * A meta capability that core or an already registered post type maps, such as
  * `edit_post` from a base of 'post', would be resolved against the wrong object.
- * A base that generates one falls back to 'comment', and an override naming one
- * is ignored. Primitive capabilities are not checked: a plural name shared with
- * a post type, such as `edit_reviews`, is granted together with it.
+ * A base that generates one falls back to 'comment', and an override naming one,
+ * primitive or meta, is ignored. Primitive names may otherwise be shared: a plural
+ * name shared with a post type, such as `edit_reviews`, is granted together with it.
  *
  * An invalid `capability_type` falls back to 'comment', and invalid `capabilities`
  * entries are dropped, each with a _doing_it_wrong() notice. `$args` is not modified.
@@ -851,12 +851,13 @@ function get_comment_type_capabilities( $args ): stdClass {
 			continue;
 		}
 
-		if ( in_array( $key, array( 'edit_comment', 'delete_comment', 'moderate_comment' ), true ) && _is_reserved_comment_type_meta_cap( $capability ) ) {
+		// Checked for primitives too, since map_meta_cap() would still map the name.
+		if ( _is_reserved_comment_type_meta_cap( $capability ) ) {
 			_doing_it_wrong(
 				'register_comment_type',
 				sprintf(
 					/* translators: %s: Capability name. */
-					__( 'The %s capability is already mapped by core or by a post type, so it cannot be a comment type meta capability. The override was ignored.' ),
+					__( 'The %s capability is already mapped by core or by a post type, so it cannot be a comment type capability. The override was ignored.' ),
 					'<code>' . esc_html( $capability ) . '</code>'
 				),
 				'7.3.0'

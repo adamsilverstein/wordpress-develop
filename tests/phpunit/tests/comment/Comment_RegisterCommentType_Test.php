@@ -1177,7 +1177,6 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 	/**
 	 * Primitive capabilities may be shared with a post type or with core, by design.
 	 *
-	 * Only meta capabilities are resolved against an object, so only they are guarded.
 	 * A plural name shared with a post type grants both to the same roles.
 	 *
 	 * @ticket 35214
@@ -1241,6 +1240,47 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 		get_comment_type_capabilities( $args );
 
 		$this->assertSame( 'review', $args->capability_type );
+	}
+
+	/**
+	 * A primitive capability override that core or a post type maps as a meta capability is ignored.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 * @covers ::_is_reserved_comment_type_meta_cap
+	 *
+	 * @dataProvider data_colliding_primitive_capability_overrides
+	 *
+	 * @param string $key        Generic primitive capability key.
+	 * @param string $capability Colliding capability name.
+	 */
+	public function test_get_comment_type_capabilities_ignores_colliding_primitive_capability_override( string $key, string $capability ): void {
+		$this->setExpectedIncorrectUsage( 'register_comment_type' );
+
+		$caps = get_comment_type_capabilities(
+			(object) array(
+				'capability_type' => 'review',
+				'capabilities'    => array( $key => $capability ),
+			)
+		);
+
+		$this->assertSame( str_replace( 'comment', 'review', $key ), $caps->$key );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{ string, string }>
+	 */
+	public function data_colliding_primitive_capability_overrides(): array {
+		return array(
+			'edit_post'   => array( 'edit_comments', 'edit_post' ),
+			'delete_post' => array( 'delete_others_comments', 'delete_post' ),
+			'edit_user'   => array( 'moderate_comments', 'edit_user' ),
+			'edit_term'   => array( 'edit_others_comments', 'edit_term' ),
+			'read_page'   => array( 'delete_comments', 'read_page' ),
+		);
 	}
 
 	/**
