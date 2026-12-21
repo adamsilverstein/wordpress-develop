@@ -762,8 +762,11 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  * `capability_type` argument. A string base is pluralized by appending an 's';
  * an array supplies the singular and plural bases, e.g. array( 'story', 'stories' ).
  *
- * The capabilities are advisory: map_meta_cap() does not consult them yet, and
- * most of the generated names are not granted to any default role.
+ * The capabilities are advisory: map_meta_cap() does not consult them yet, so
+ * declaring them does not restrict anyone. Of the default names, core maps only
+ * `edit_comment` and grants only `moderate_comments`; checking any other one,
+ * such as `current_user_can( $type->cap->delete_comments )`, fails for every
+ * user but a super admin.
  *
  * A meta capability that core or an already registered post type maps, such as
  * `edit_post` from a base of 'post', would be resolved against the wrong object.
