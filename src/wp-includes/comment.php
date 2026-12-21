@@ -847,7 +847,8 @@ function get_comment_type_capabilities( $args ): stdClass {
  * Stores custom comment type meta capability names for map_meta_cap().
  *
  * Only `edit_comment`, `delete_comment`, and `moderate_comment` are stored.
- * Names already registered as post type meta capabilities are skipped.
+ * Names already registered as post type meta capabilities, and names of the
+ * type's own or the generic comment primitives, are skipped.
  *
  * @since 7.3.0
  * @access private
@@ -861,6 +862,10 @@ function get_comment_type_capabilities( $args ): stdClass {
 function _comment_type_meta_capabilities( array $capabilities, bool $notify = true ): void {
 	global $comment_type_meta_caps, $post_type_meta_caps;
 
+	// A meta capability named after a primitive would capture every bare check of it.
+	$primitive_keys = array( 'edit_comments', 'edit_others_comments', 'delete_comments', 'delete_others_comments', 'moderate_comments' );
+	$primitives     = array_merge( $primitive_keys, array_values( array_intersect_key( $capabilities, array_flip( $primitive_keys ) ) ) );
+
 	foreach ( array( 'edit_comment', 'delete_comment', 'moderate_comment' ) as $core ) {
 		$custom = $capabilities[ $core ] ?? null;
 
@@ -868,24 +873,20 @@ function _comment_type_meta_capabilities( array $capabilities, bool $notify = tr
 			continue;
 		}
 
-		if ( isset( $post_type_meta_caps[ $custom ] ) ) {
-			if ( ! $notify ) {
-				continue;
-			}
-
-			_doing_it_wrong(
-				'register_comment_type',
-				sprintf(
-					/* translators: %s: Capability name. */
-					__( 'The meta capability "%s" is already registered for a post type and cannot be reused for a comment type.' ),
-					$custom
-				),
-				'7.3.0'
-			);
+		if ( in_array( $custom, $primitives, true ) ) {
+			/* translators: %s: Capability name. */
+			$message = __( 'The meta capability "%s" has the name of a primitive capability and cannot be used for a comment type.' );
+		} elseif ( isset( $post_type_meta_caps[ $custom ] ) ) {
+			/* translators: %s: Capability name. */
+			$message = __( 'The meta capability "%s" is already registered for a post type and cannot be reused for a comment type.' );
+		} else {
+			$comment_type_meta_caps[ $custom ] = $core;
 			continue;
 		}
 
-		$comment_type_meta_caps[ $custom ] = $core;
+		if ( $notify ) {
+			_doing_it_wrong( 'register_comment_type', sprintf( $message, $custom ), '7.3.0' );
+		}
 	}
 }
 

@@ -604,4 +604,29 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'moderate_review', (array) $comment_type_meta_caps );
 		$this->assertArrayNotHasKey( 'edit_review', (array) $comment_type_meta_caps );
 	}
+
+	/**
+	 * A meta capability named after a primitive is not stored as a translation,
+	 * so bare checks of that primitive keep working.
+	 *
+	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_comment_type
+	 */
+	public function test_meta_cap_named_after_primitive_is_not_stored(): void {
+		global $comment_type_meta_caps;
+
+		register_comment_type( 'flag', array( 'capabilities' => array( 'moderate_comment' => 'moderate_comments' ) ) );
+		register_comment_type(
+			'tip',
+			array(
+				'capability_type' => 'tip',
+				'capabilities'    => array( 'edit_comment' => 'edit_tips' ),
+			)
+		);
+
+		$this->assertArrayNotHasKey( 'moderate_comments', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'edit_tips', (array) $comment_type_meta_caps );
+		$this->assertTrue( user_can( self::$admin_id, 'moderate_comments' ) );
+	}
 }
