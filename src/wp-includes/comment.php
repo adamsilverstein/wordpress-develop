@@ -770,20 +770,20 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  * an array supplies the singular and plural bases, e.g. array( 'story', 'stories' ).
  *
  * By default, editing and deleting a comment derive from its parent post, and
- * moderating requires `moderate_comments`. When a type overrides a singular meta
- * capability, for example with `capability_type => 'review'`, map_meta_cap()
- * instead requires the matching plural primitive (e.g. `edit_reviews`). No role
+ * moderating requires `moderate_comments`. When a type overrides an action's meta
+ * capability or plural primitives, for example with `capability_type => 'review'`,
+ * map_meta_cap() instead requires the matching plural primitive (e.g. `edit_reviews`). No role
  * has these by default; the plugin registering the type must grant them.
  *
  * Do not reuse a post type's `capability_type` as the base. A base of 'post'
  * generates `edit_comment => 'edit_post'`, which map_meta_cap() resolves
  * against a post with the comment's ID.
  *
- * The choice is per action: overriding only `edit_comment` gates editing by
- * the type's `edit_comments` primitive while deletion still follows the parent
- * post. Editing or deleting a comment by another user, or by an anonymous
- * author, requires the `edit_others_comments` or `delete_others_comments`
- * primitive instead.
+ * The choice is per action: overriding `edit_comment`, `edit_comments`, or
+ * `edit_others_comments` gates editing by the type's primitives while deletion
+ * still follows the parent post. Editing or deleting a comment by another user,
+ * or by an anonymous author, requires the `edit_others_comments` or
+ * `delete_others_comments` primitive instead.
  *
  * Normalizes the `capability_type` property of `$args` to its array form.
  *

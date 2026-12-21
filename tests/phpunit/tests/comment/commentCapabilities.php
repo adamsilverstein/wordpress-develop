@@ -497,4 +497,36 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 
 		$this->assertSame( $before, (array) $comment_type_meta_caps );
 	}
+
+	/**
+	 * Overriding only an action's plural primitives moves that action to the
+	 * independent model, rather than silently keeping the parent post check.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_primitive_only_override_switches_action_to_independent_model(): void {
+		register_comment_type(
+			'rating',
+			array(
+				'capabilities' => array(
+					'edit_comments'        => 'edit_ratings',
+					'edit_others_comments' => 'edit_others_ratings',
+				),
+			)
+		);
+
+		$rating_id = $this->make_comment( 'rating' );
+
+		// The admin authored the parent post but holds no rating capability.
+		$this->assertFalse( user_can( self::$admin_id, 'edit_comment', $rating_id ) );
+
+		$editor = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$editor->add_cap( 'edit_others_ratings' );
+
+		$this->assertTrue( user_can( $editor->ID, 'edit_comment', $rating_id ) );
+
+		// Deletion is not overridden, so it still follows the parent post.
+		$this->assertTrue( user_can( self::$admin_id, 'delete_comment', $rating_id ) );
+		$this->assertFalse( user_can( $editor->ID, 'delete_comment', $rating_id ) );
+	}
 }
