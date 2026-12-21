@@ -1222,7 +1222,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		if (
 			isset( $request['status'] ) &&
 			'trash' !== $request['status'] &&
-			$this->has_comment_type_capabilities( $comment ) &&
+			$this->has_comment_type_capabilities( $comment, array( 'edit', 'moderate' ) ) &&
 			$this->is_comment_status_change( $request['status'], $comment ) &&
 			! current_user_can( 'moderate_comment', $comment->comment_ID )
 		) {
@@ -1495,7 +1495,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 
 		$type = strtolower( $comment->comment_type );
 
-		if ( ! $this->can_reach_comment_post( $comment, $request ) ) {
+		if ( $this->has_comment_type_capabilities( $comment ) && ! $this->can_read_comment_post( $comment, $request ) ) {
 			return new WP_Error(
 				'rest_cannot_delete',
 				__( 'Sorry, you are not allowed to delete this comment.' ),
@@ -1883,7 +1883,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 
 		if ( 'trash' !== $comment->comment_approved
 			&& $this->check_delete_permission( $comment )
-			&& $this->can_reach_comment_post( $comment, $request )
+			&& ( ! $this->has_comment_type_capabilities( $comment ) || $this->can_read_comment_post( $comment, $request ) )
 		) {
 			/** This filter is documented in wp-includes/rest-api/endpoints/class-wp-rest-comments-controller.php */
 			if ( apply_filters( 'rest_comment_trashable', ( EMPTY_TRASH_DAYS > 0 ), $comment ) ) {
@@ -2705,7 +2705,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return current_user_can( 'delete_comment', $comment->comment_ID );
 		}
 
-		if ( ! $this->comment_type_overrides_actions( $comment, array( 'delete' ) )
+		if ( ! $this->has_comment_type_capabilities( $comment, array( 'delete' ) )
 			&& current_user_can( 'moderate_comment', $comment->comment_ID )
 		) {
 			return true;
@@ -2715,25 +2715,30 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	}
 
 	/**
-	 * Checks whether the current user may act on a comment given its post.
+	 * Gets the context a delete response may use for the current user.
 	 *
-	 * A type's own capabilities do not consult the post, so they must not reach a
-	 * comment on a post the user cannot read. Other comments are unaffected.
+	 * Permission to delete a comment does not imply permission to read it.
 	 *
 	 * @since 7.3.0
 	 *
-	 * @param WP_Comment      $comment Comment object.
+	 * @param WP_Comment      $comment Comment being deleted.
 	 * @param WP_REST_Request $request Request object.
-	 * @return bool Whether the comment's post does not stand in the way.
+	 * @return string 'edit', 'view', or an empty string if the user cannot read the comment.
 	 */
-	private function can_reach_comment_post( WP_Comment $comment, WP_REST_Request $request ): bool {
-		if ( ! $comment->comment_post_ID || ! $this->comment_type_overrides_actions( $comment, array( 'edit', 'delete', 'moderate' ) ) ) {
-			return true;
+	private function get_delete_response_context( WP_Comment $comment, WP_REST_Request $request ): string {
+		if ( $this->check_edit_permission( $comment ) ) {
+			return 'edit';
 		}
 
-		$post = get_post( (int) $comment->comment_post_ID );
+		if ( ! $this->check_read_permission( $comment, $request ) ) {
+			return '';
+		}
 
-		return ! $post || $this->check_read_post_permission( $post, $request );
+		if ( ! $this->can_read_comment_post( $comment, $request ) ) {
+			return '';
+		}
+
+		return 'view';
 	}
 
 	/**
@@ -2741,17 +2746,17 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 *
 	 * An action is the type's own when its meta capability or either plural
 	 * primitive is renamed (`edit_comment`, `edit_comments`, `edit_others_comments`,
-	 * and the delete equivalents), or for moderation `moderate_comments`. XML-RPC
-	 * applies the same rule. Notes, reactions and unregistered types always use
-	 * the default model here.
+	 * and the delete equivalents), or for moderation `moderate_comments`, as in
+	 * map_meta_cap(). XML-RPC applies the same rule. Notes, reactions and
+	 * unregistered types always use the default model here.
 	 *
 	 * @since 7.3.0
 	 *
 	 * @param WP_Comment $comment Comment object.
-	 * @param string[]   $actions Any of 'edit', 'delete' and 'moderate'.
+	 * @param string[]   $actions Optional. Any of 'edit', 'delete' and 'moderate'. Default all three.
 	 * @return bool Whether the type overrides any of the actions.
 	 */
-	private function comment_type_overrides_actions( WP_Comment $comment, array $actions ): bool {
+	private function has_comment_type_capabilities( WP_Comment $comment, array $actions = array( 'edit', 'delete', 'moderate' ) ): bool {
 		$type = strtolower( $comment->comment_type );
 
 		if ( in_array( $type, array( 'note', 'reaction' ), true ) ) {
@@ -2779,61 +2784,6 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		return false;
-	}
-
-	/**
-	 * Gets the context a delete response may use for the current user.
-	 *
-	 * Permission to delete a comment does not imply permission to read it.
-	 *
-	 * @since 7.3.0
-	 *
-	 * @param WP_Comment      $comment Comment being deleted.
-	 * @param WP_REST_Request $request Request object.
-	 * @return string 'edit', 'view', or an empty string if the user cannot read the comment.
-	 */
-	private function get_delete_response_context( WP_Comment $comment, WP_REST_Request $request ): string {
-		if ( $this->check_edit_permission( $comment ) ) {
-			return 'edit';
-		}
-
-		if ( ! $this->check_read_permission( $comment, $request ) ) {
-			return '';
-		}
-
-		$post = $comment->comment_post_ID ? get_post( (int) $comment->comment_post_ID ) : null;
-		if ( $post && ! $this->check_read_post_permission( $post, $request ) ) {
-			return '';
-		}
-
-		return 'view';
-	}
-
-	/**
-	 * Checks whether a comment's type has its own edit or moderation capabilities.
-	 *
-	 * Notes and reactions are excluded; they are gated by their own rules.
-	 *
-	 * @since 7.3.0
-	 *
-	 * @param WP_Comment $comment Comment object.
-	 * @return bool Whether the comment's type has its own capabilities.
-	 */
-	private function has_comment_type_capabilities( WP_Comment $comment ): bool {
-		$type = strtolower( $comment->comment_type );
-
-		if ( in_array( $type, array( 'note', 'reaction' ), true ) ) {
-			return false;
-		}
-
-		$comment_type = get_comment_type_object( $type );
-
-		if ( ! $comment_type ) {
-			return false;
-		}
-
-		return 'edit_comment' !== $comment_type->cap->edit_comment
-			|| 'moderate_comments' !== $comment_type->cap->moderate_comments;
 	}
 
 	/**
