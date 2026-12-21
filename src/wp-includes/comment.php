@@ -420,7 +420,8 @@ function create_initial_comment_types(): void {
  *
  * @since 7.3.0
  *
- * @global WP_Comment_Type[] $wp_comment_types List of comment types.
+ * @global WP_Comment_Type[]     $wp_comment_types       List of comment types.
+ * @global array<string, string> $comment_type_meta_caps Comment type meta capabilities.
  *
  * @param string $comment_type Comment type key. Must not exceed 20 characters and may only
  *                             contain lowercase alphanumeric characters, dashes, and underscores.
@@ -474,7 +475,7 @@ function create_initial_comment_types(): void {
  * } $args
  */
 function register_comment_type( string $comment_type, array $args = array() ) {
-	global $wp_comment_types;
+	global $wp_comment_types, $comment_type_meta_caps;
 
 	if ( ! is_array( $wp_comment_types ) ) {
 		$wp_comment_types = array();
@@ -534,8 +535,13 @@ function register_comment_type( string $comment_type, array $args = array() ) {
 
 	$wp_comment_types[ $comment_type ] = $comment_type_object;
 
-	// Drop meta capability translations left by the replaced registration.
-	if ( $is_reregistration ) {
+	/*
+	 * Drop translations left by a replaced registration, and those named after
+	 * a primitive of this type, which an earlier type may have claimed.
+	 */
+	$primitives = array_diff_key( get_object_vars( $comment_type_object->cap ), array_flip( array( 'edit_comment', 'delete_comment', 'moderate_comment' ) ) );
+
+	if ( $is_reregistration || array_intersect_key( (array) $comment_type_meta_caps, array_flip( array_filter( $primitives, 'is_string' ) ) ) ) {
 		_rebuild_comment_type_meta_capabilities();
 	}
 
@@ -851,8 +857,9 @@ function get_comment_type_capabilities( $args ): stdClass {
  * Stores custom comment type meta capability names for map_meta_cap().
  *
  * Only `edit_comment`, `delete_comment`, and `moderate_comment` are stored.
- * Names already registered as post type meta capabilities, and names of the
- * type's own or the generic comment primitives, are skipped.
+ * Names already registered as post type meta capabilities, and names of
+ * primitives (the generic comment ones, the type's own, or those of any
+ * registered comment type or post type), are skipped.
  *
  * @since 7.3.0
  * @access private
@@ -870,6 +877,8 @@ function _comment_type_meta_capabilities( array $capabilities, bool $notify = tr
 	$primitive_keys = array( 'edit_comments', 'edit_others_comments', 'delete_comments', 'delete_others_comments', 'moderate_comments' );
 	$primitives     = array_merge( $primitive_keys, array_values( array_intersect_key( $capabilities, array_flip( $primitive_keys ) ) ) );
 
+	$registered = null;
+
 	foreach ( array( 'edit_comment', 'delete_comment', 'moderate_comment' ) as $core ) {
 		$custom = $capabilities[ $core ] ?? null;
 
@@ -877,7 +886,10 @@ function _comment_type_meta_capabilities( array $capabilities, bool $notify = tr
 			continue;
 		}
 
-		if ( in_array( $custom, $primitives, true ) ) {
+		// Other types' primitives are only gathered when a custom name needs checking.
+		$registered ??= _get_registered_primitive_capabilities();
+
+		if ( in_array( $custom, $primitives, true ) || isset( $registered[ $custom ] ) ) {
 			/* translators: %s: Capability name. */
 			$message = __( 'The meta capability "%s" has the name of a primitive capability and cannot be used for a comment type.' );
 		} elseif ( isset( $post_type_meta_caps[ $custom ] ) ) {
@@ -892,6 +904,37 @@ function _comment_type_meta_capabilities( array $capabilities, bool $notify = tr
 			_doing_it_wrong( 'register_comment_type', sprintf( $message, $custom ), '7.3.0' );
 		}
 	}
+}
+
+/**
+ * Retrieves the primitive capability names of the registered comment and post types.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @global array<string, WP_Comment_Type> $wp_comment_types List of comment types.
+ * @global array<string, WP_Post_Type>    $wp_post_types    List of post types.
+ *
+ * @return array<string, true> Primitive capability names as keys.
+ */
+function _get_registered_primitive_capabilities(): array {
+	global $wp_comment_types, $wp_post_types;
+
+	$names = array();
+
+	foreach ( (array) $wp_comment_types as $comment_type_object ) {
+		$caps = get_object_vars( $comment_type_object->cap );
+		unset( $caps['edit_comment'], $caps['delete_comment'], $caps['moderate_comment'] );
+		$names = array_merge( $names, array_values( $caps ) );
+	}
+
+	foreach ( (array) $wp_post_types as $post_type_object ) {
+		$caps = get_object_vars( $post_type_object->cap );
+		unset( $caps['edit_post'], $caps['read_post'], $caps['delete_post'] );
+		$names = array_merge( $names, array_values( $caps ) );
+	}
+
+	return array_fill_keys( array_filter( $names, 'is_string' ), true );
 }
 
 /**

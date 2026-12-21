@@ -2128,6 +2128,24 @@ function get_post_type_capabilities( $args ) {
 		}
 	}
 
+	// A comment type meta capability named after a primitive would capture every bare check of it.
+	global $comment_type_meta_caps;
+
+	foreach ( array_diff_key( $capabilities, array_flip( array( 'read_post', 'delete_post', 'edit_post' ) ) ) as $primitive ) {
+		if ( is_string( $primitive ) && isset( $comment_type_meta_caps[ $primitive ] ) ) {
+			_doing_it_wrong(
+				'register_comment_type',
+				sprintf(
+					/* translators: %s: Capability name. */
+					__( 'The meta capability "%s" has the name of a primitive capability and cannot be used for a comment type.' ),
+					$primitive
+				),
+				'7.3.0'
+			);
+			unset( $comment_type_meta_caps[ $primitive ] );
+		}
+	}
+
 	return (object) $capabilities;
 }
 

@@ -659,4 +659,57 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 
 		$this->assertSame( 'edit_comment', ( (array) $comment_type_meta_caps )['edit_book'] ?? null );
 	}
+
+	/**
+	 * A meta capability named after another comment type's primitive is not
+	 * stored, whichever type is registered first.
+	 *
+	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_comment_type
+	 */
+	public function test_meta_cap_named_after_another_comment_types_primitive_is_not_stored(): void {
+		global $comment_type_meta_caps;
+
+		// 'review' (registered in set_up()) owns the edit_reviews primitive.
+		register_comment_type( 'tip', array( 'capabilities' => array( 'edit_comment' => 'edit_reviews' ) ) );
+
+		// Claimed first, then registered as a primitive by a later type.
+		register_comment_type( 'hint', array( 'capabilities' => array( 'delete_comment' => 'delete_quips' ) ) );
+		register_comment_type( 'quip', array( 'capability_type' => 'quip' ) );
+
+		$this->assertArrayNotHasKey( 'edit_reviews', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'delete_quips', (array) $comment_type_meta_caps );
+
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$user->add_cap( 'edit_reviews' );
+		$this->assertTrue( user_can( $user, 'edit_reviews' ) );
+	}
+
+	/**
+	 * A meta capability named after a post type primitive is not stored,
+	 * whichever is registered first.
+	 *
+	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_comment_type
+	 */
+	public function test_meta_cap_named_after_post_type_primitive_is_not_stored(): void {
+		global $comment_type_meta_caps;
+
+		register_comment_type( 'tip', array( 'capabilities' => array( 'edit_comment' => 'edit_posts' ) ) );
+
+		register_comment_type( 'hint', array( 'capabilities' => array( 'moderate_comment' => 'publish_books' ) ) );
+		register_post_type(
+			'book',
+			array(
+				'capability_type' => 'book',
+				'map_meta_cap'    => true,
+			)
+		);
+
+		$this->assertArrayNotHasKey( 'edit_posts', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'publish_books', (array) $comment_type_meta_caps );
+		$this->assertTrue( user_can( self::$admin_id, 'edit_posts' ) );
+	}
 }
