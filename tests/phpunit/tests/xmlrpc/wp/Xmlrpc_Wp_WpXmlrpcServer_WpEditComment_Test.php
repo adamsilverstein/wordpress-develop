@@ -311,6 +311,38 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 	}
 
 	/**
+	 * A type that overrides only moderation is moderated by its own primitive,
+	 * even by users who can edit the parent post.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_post_author_cannot_approve_comment_of_type_overriding_moderation(): void {
+		register_comment_type( 'flag', array( 'capabilities' => array( 'moderate_comments' => 'moderate_flags' ) ) );
+		$author_id  = $this->make_user_by_role( 'author' );
+		$comment_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::factory()->post->create( array( 'post_author' => $author_id ) ),
+				'comment_type'     => 'flag',
+				'comment_approved' => '0',
+			)
+		);
+
+		$result = $this->myxmlrpcserver->wp_editComment( array( 1, 'author', 'author', $comment_id, array( 'status' => 'approve' ) ) );
+
+		$this->assertIXRError( $result );
+		$this->assertSame( 403, $result->code );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved );
+
+		// The failed call left the author as the current user.
+		wp_get_current_user()->add_cap( 'moderate_flags' );
+
+		$result = $this->myxmlrpcserver->wp_editComment( array( 1, 'author', 'author', $comment_id, array( 'status' => 'approve' ) ) );
+
+		$this->assertNotIXRError( $result );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
 	 * The default model is unchanged: editing the parent post implies moderating.
 	 *
 	 * @ticket 66734

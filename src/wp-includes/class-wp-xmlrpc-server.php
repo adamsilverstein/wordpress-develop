@@ -4015,7 +4015,8 @@ class wp_xmlrpc_server extends IXR_Server {
 	 *
 	 * @since 2.7.0
 	 * @since 7.3.0 Trashing requires the `delete_comment` meta capability, and other
-	 *              status changes on a type with its own capabilities `moderate_comment`.
+	 *              status changes on a type with its own edit or moderation
+	 *              capabilities `moderate_comment`.
 	 *              A type with its own capabilities also requires read access to the post.
 	 *
 	 * @param array $args {
@@ -4080,15 +4081,14 @@ class wp_xmlrpc_server extends IXR_Server {
 
 			if ( $content_struct['status'] !== $current_status ) {
 				if ( 'trash' === $content_struct['status'] ) {
-					// Trashing can delete permanently (when EMPTY_TRASH_DAYS is 0), so it is gated like a delete.
+					// Trashing takes the comment down, so it is gated like wp.deleteComment.
 					$can_change_status = current_user_can( 'delete_comment', $comment_id );
 				} else {
 					/*
-					 * Editing implies moderating on the default model. A type that
-					 * overrides `edit_comment` needs its moderation primitive.
+					 * Editing implies moderating on the default model. A type with its
+					 * own edit or moderation capabilities needs its moderation primitive.
 					 */
-					$comment_type_object = get_comment_type_object( strtolower( $existing_comment->comment_type ) );
-					$can_change_status   = ( ! $comment_type_object || 'edit_comment' === $comment_type_object->cap->edit_comment )
+					$can_change_status = ! $this->comment_type_overrides_actions( $existing_comment, array( 'edit', 'moderate' ) )
 						|| current_user_can( 'moderate_comment', $comment_id );
 				}
 
