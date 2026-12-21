@@ -1435,12 +1435,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 
 		// A type's own capabilities do not consult the post, so do not reach a comment on a post the user cannot read.
 		$type         = strtolower( $comment->comment_type );
-		$type_object  = get_comment_type_object( $type );
-		$has_own_caps = $type_object && ! in_array( $type, array( 'note', 'reaction' ), true ) && (
-			'edit_comment' !== $type_object->cap->edit_comment ||
-			'delete_comment' !== $type_object->cap->delete_comment ||
-			'moderate_comments' !== $type_object->cap->moderate_comments
-		);
+		$has_own_caps = $this->comment_type_overrides_actions( $comment, array( 'edit', 'delete', 'moderate' ) );
 		$post         = $has_own_caps && $comment->comment_post_ID ? get_post( (int) $comment->comment_post_ID ) : null;
 
 		if ( $post && ! $this->check_read_post_permission( $post, $request ) ) {
@@ -2611,8 +2606,9 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Checks if a comment can be deleted.
 	 *
 	 * On the default capability model `delete_comment` maps like `edit_comment`,
-	 * so this matches check_edit_permission(). A comment type with its own
-	 * capabilities is gated by its delete primitives instead.
+	 * so this matches check_edit_permission(). A comment type with its own delete
+	 * capabilities is gated by its delete primitives instead, and moderating it is
+	 * not enough.
 	 *
 	 * Deleting no longer calls check_edit_permission(), so a subclass that
 	 * restricts deletion there must override this method as well.
@@ -2632,11 +2628,58 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return current_user_can( 'delete_comment', $comment->comment_ID );
 		}
 
-		if ( current_user_can( 'moderate_comment', $comment->comment_ID ) ) {
+		if ( ! $this->comment_type_overrides_actions( $comment, array( 'delete' ) )
+			&& current_user_can( 'moderate_comment', $comment->comment_ID )
+		) {
 			return true;
 		}
 
 		return current_user_can( 'delete_comment', $comment->comment_ID );
+	}
+
+	/**
+	 * Checks whether a comment's type takes any of the given actions out of the default capability model.
+	 *
+	 * An action is the type's own when its meta capability or either plural
+	 * primitive is renamed (`edit_comment`, `edit_comments`, `edit_others_comments`,
+	 * and the delete equivalents), or for moderation `moderate_comments`. XML-RPC
+	 * applies the same rule. Notes, reactions and unregistered types always use
+	 * the default model here.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment $comment Comment object.
+	 * @param string[]   $actions Any of 'edit', 'delete' and 'moderate'.
+	 * @return bool Whether the type overrides any of the actions.
+	 */
+	private function comment_type_overrides_actions( WP_Comment $comment, array $actions ): bool {
+		$type = strtolower( $comment->comment_type );
+
+		if ( in_array( $type, array( 'note', 'reaction' ), true ) ) {
+			return false;
+		}
+
+		$comment_type = get_comment_type_object( $type );
+
+		if ( ! $comment_type ) {
+			return false;
+		}
+
+		$action_caps = array(
+			'edit'     => array( 'edit_comment', 'edit_comments', 'edit_others_comments' ),
+			'delete'   => array( 'delete_comment', 'delete_comments', 'delete_others_comments' ),
+			'moderate' => array( 'moderate_comments' ),
+		);
+
+		foreach ( $actions as $action ) {
+			foreach ( $action_caps[ $action ] ?? array() as $cap ) {
+				if ( isset( $comment_type->cap->$cap ) && $cap !== $comment_type->cap->$cap ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	/**

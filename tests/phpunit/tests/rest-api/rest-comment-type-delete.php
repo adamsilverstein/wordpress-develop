@@ -55,6 +55,13 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	 */
 	protected static int $review_moderator_id;
 
+	/**
+	 * User with the `review` type's `moderate_reviews` and `delete_others_reviews` primitives.
+	 *
+	 * @var int
+	 */
+	protected static int $review_moderator_deleter_id;
+
 	public static function wpSetUpBeforeClass( WP_UnitTest_Factory $factory ): void {
 		self::$author_id = $factory->user->create( array( 'role' => 'author' ) );
 		self::$post_id   = $factory->post->create( array( 'post_author' => self::$author_id ) );
@@ -63,6 +70,9 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		self::$review_deleter_id   = self::create_user_with_cap( $factory, 'delete_others_reviews' );
 		self::$review_editor_id    = self::create_user_with_cap( $factory, 'edit_others_reviews' );
 		self::$review_moderator_id = self::create_user_with_cap( $factory, 'moderate_reviews' );
+
+		self::$review_moderator_deleter_id = self::create_user_with_cap( $factory, 'moderate_reviews' );
+		get_userdata( self::$review_moderator_deleter_id )->add_cap( 'delete_others_reviews' );
 	}
 
 	/**
@@ -178,12 +188,71 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * A type with its own delete capabilities is not deleted by moderating alone,
+	 * matching XML-RPC.
+	 *
 	 * @ticket 66734
 	 */
-	public function test_review_moderator_can_delete_review(): void {
+	public function test_review_moderator_cannot_delete_review_without_delete_capability(): void {
 		wp_set_current_user( self::$review_moderator_id );
 
+		$comment_id = $this->make_comment( 'review', self::$author_id );
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_delete( $comment_id ), 403 );
+		$this->assertErrorResponse( 'rest_cannot_delete', rest_get_server()->dispatch( new WP_REST_Request( 'DELETE', '/wp/v2/comments/' . $comment_id ) ), 403 );
+		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_status_update( $comment_id, 'trash' ), 403 );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_review_moderator_with_delete_capability_can_delete_review(): void {
+		wp_set_current_user( self::$review_moderator_deleter_id );
+
 		$response = $this->dispatch_delete( $this->make_comment( 'review', self::$author_id ) );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * Overriding a delete primitive without the meta capability also drops the
+	 * moderation shortcut.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_type_overriding_delete_primitive_requires_delete_capability(): void {
+		register_comment_type(
+			'rating',
+			array(
+				'capabilities' => array(
+					'delete_others_comments' => 'delete_others_ratings',
+					'moderate_comments'      => 'moderate_ratings',
+				),
+			)
+		);
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$user->add_cap( 'moderate_ratings' );
+		wp_set_current_user( $user->ID );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'rating', self::$author_id ) );
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
+	}
+
+	/**
+	 * Deletion is decided per action: a type that overrides only moderation keeps
+	 * the default delete model, where moderators may delete.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_type_overriding_only_moderation_lets_type_moderator_delete(): void {
+		register_comment_type( 'flag', array( 'capabilities' => array( 'moderate_comments' => 'moderate_flags' ) ) );
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$user->add_cap( 'moderate_flags' );
+		wp_set_current_user( $user->ID );
+
+		$response = $this->dispatch_delete( $this->make_comment( 'flag', self::$author_id ) );
 
 		$this->assertSame( 200, $response->get_status() );
 	}
@@ -378,7 +447,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	 * @ticket 66734
 	 */
 	public function test_delete_response_uses_edit_context_for_review_moderator(): void {
-		wp_set_current_user( self::$review_moderator_id );
+		wp_set_current_user( self::$review_moderator_deleter_id );
 
 		$response = $this->dispatch_delete( $this->make_held_review() );
 		$previous = $response->get_data()['previous'];
@@ -518,8 +587,8 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	 */
 	public function data_review_deleters(): array {
 		return array(
-			'type moderator' => array( 'review_moderator_id' ),
-			'type deleter'   => array( 'review_deleter_id' ),
+			'type moderator and deleter' => array( 'review_moderator_deleter_id' ),
+			'type deleter'               => array( 'review_deleter_id' ),
 		);
 	}
 
@@ -540,6 +609,33 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 
 		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_delete( $comment_id ), 403 );
 		$this->assertInstanceOf( WP_Comment::class, get_comment( $comment_id ) );
+	}
+
+	/**
+	 * A type that overrides only an edit primitive has its own capabilities too.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_type_overriding_edit_primitive_cannot_be_deleted_on_unreadable_post(): void {
+		register_comment_type( 'rating', array( 'capabilities' => array( 'edit_others_comments' => 'edit_others_ratings' ) ) );
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$user->add_cap( 'moderate_comments' );
+		wp_set_current_user( $user->ID );
+
+		$post_id    = self::factory()->post->create(
+			array(
+				'post_author' => self::$author_id,
+				'post_status' => 'private',
+			)
+		);
+		$comment_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_type'    => 'rating',
+			)
+		);
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_delete( $comment_id ), 403 );
 	}
 
 	/**
