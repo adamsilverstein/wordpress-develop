@@ -2558,6 +2558,8 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * @since 7.3.0 Orphaned comments are gated by the `moderate_comment` meta capability.
 	 *              Comments of a type with its own capabilities require a readable post,
 	 *              and `moderate_comment` grants read access to them.
+	 *              A logged-in comment author can always read their own comment,
+	 *              even when its post is not readable.
 	 *
 	 * @param WP_Comment      $comment Comment object.
 	 * @param WP_REST_Request $request Request data to check.
@@ -2581,6 +2583,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return false;
 		}
 
+		// Authors read their own comments before any post check, as on trunk.
 		if ( ! empty( $comment->user_id ) && get_current_user_id() === (int) $comment->user_id ) {
 			return true;
 		}
