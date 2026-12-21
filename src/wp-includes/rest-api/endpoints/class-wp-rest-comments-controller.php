@@ -490,17 +490,19 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return $comment;
 		}
 
-		// Notes and reactions are readable by anyone who can edit their post, other types by their moderators.
-		$can_edit_context = in_array( $comment->comment_type, array( 'note', 'reaction' ), true )
-			? $this->check_note_post_permission( $comment )
-			: current_user_can( 'moderate_comment', $comment->comment_ID );
+		if ( ! empty( $request['context'] ) && 'edit' === $request['context'] ) {
+			// Notes and reactions are readable by anyone who can edit their post, other types by their moderators.
+			$can_edit_context = in_array( $comment->comment_type, array( 'note', 'reaction' ), true )
+				? $this->check_note_post_permission( $comment )
+				: current_user_can( 'moderate_comment', $comment->comment_ID );
 
-		if ( ! empty( $request['context'] ) && 'edit' === $request['context'] && ! $can_edit_context ) {
-			return new WP_Error(
-				'rest_forbidden_context',
-				__( 'Sorry, you are not allowed to edit comments.' ),
-				array( 'status' => rest_authorization_required_code() )
-			);
+			if ( ! $can_edit_context ) {
+				return new WP_Error(
+					'rest_forbidden_context',
+					__( 'Sorry, you are not allowed to edit comments.' ),
+					array( 'status' => rest_authorization_required_code() )
+				);
+			}
 		}
 
 		$post = get_post( $comment->comment_post_ID );
