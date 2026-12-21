@@ -906,7 +906,7 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 
 		$this->assertSame( 'edit_comment', $caps->edit_comment, 'The meta capabilities should use the default base.' );
 		$this->assertSame( 'edit_comments', $caps->edit_comments, 'The primitive capabilities should use the default base.' );
-		$this->assertSame( array( 'comment', 'comments' ), $args->capability_type, 'The capability type should be normalized to the default.' );
+		$this->assertSame( $capability_type, $args->capability_type, 'The arguments should not be modified.' );
 	}
 
 	/**
@@ -1036,7 +1036,7 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 		$this->assertSame( 'edit_comment', $caps->edit_comment );
 		$this->assertSame( 'delete_comment', $caps->delete_comment );
 		$this->assertSame( 'edit_comments', $caps->edit_comments, 'The plural base should fall back too.' );
-		$this->assertSame( array( 'comment', 'comments' ), $args->capability_type );
+		$this->assertSame( $capability_type, $args->capability_type, 'The arguments should not be modified.' );
 	}
 
 	/**
@@ -1207,6 +1207,40 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 		$this->assertSame( 'edit_sec_widget', $caps->edit_comment, 'Meta capabilities a post type does not map stay available.' );
 		$this->assertSame( 'edit_sec_widgets', $caps->edit_comments, 'A primitive shared with a post type should be kept.' );
 		$this->assertSame( 'edit_others_posts', $caps->moderate_comments, 'A core primitive should be kept.' );
+	}
+
+	/**
+	 * A registered comment type object can be passed back in without a TypeError.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 */
+	public function test_get_comment_type_capabilities_accepts_a_registered_comment_type_object(): void {
+		$comment_type = $this->get_registered_comment_type( 'comment' );
+
+		$caps = get_comment_type_capabilities( $comment_type );
+
+		$this->assertEquals( $comment_type->cap, $caps );
+		$this->assertSame( 'comment', $comment_type->capability_type, 'The passed object should not be modified.' );
+	}
+
+	/**
+	 * The arguments object is not modified.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 */
+	public function test_get_comment_type_capabilities_does_not_modify_args(): void {
+		$args = (object) array(
+			'capability_type' => 'review',
+			'capabilities'    => array(),
+		);
+
+		get_comment_type_capabilities( $args );
+
+		$this->assertSame( 'review', $args->capability_type );
 	}
 
 	/**

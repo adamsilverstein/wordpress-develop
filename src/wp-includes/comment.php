@@ -774,9 +774,12 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  * is ignored. Primitive capabilities are not checked: a plural name shared with
  * a post type, such as `edit_reviews`, is granted together with it.
  *
- * Normalizes the `capability_type` property of `$args` to its array form. An
- * invalid `capability_type` falls back to 'comment', and invalid `capabilities`
- * entries are dropped, each with a _doing_it_wrong() notice.
+ * An invalid `capability_type` falls back to 'comment', and invalid `capabilities`
+ * entries are dropped, each with a _doing_it_wrong() notice. `$args` is not modified.
+ *
+ * A registered type's `cap` property is the source of truth: the type keeps only
+ * the singular base and not the overrides, so passing a registered type object
+ * back in does not rebuild its capabilities.
  *
  * @since 7.3.0
  *
@@ -806,59 +809,9 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  * @phpstan-param stdClass $args
  */
 function get_comment_type_capabilities( $args ): stdClass {
-	$capability_type = property_exists( $args, 'capability_type' ) ? $args->capability_type : 'comment';
-
-	if ( is_string( $capability_type ) ) {
-		$capability_type = array( $capability_type, $capability_type . 's' );
-	}
-
-	// Singular base for meta capabilities, plural base for primitive capabilities.
-	list( $singular_base, $plural_base ) = is_array( $capability_type ) && 2 === count( $capability_type ) && array_is_list( $capability_type )
-		? $capability_type
-		: array( null, null );
-
-	// Each base must already be a valid key, so the generated names stay predictable.
-	if (
-		! is_string( $singular_base ) || '' === $singular_base || sanitize_key( $singular_base ) !== $singular_base
-		|| ! is_string( $plural_base ) || '' === $plural_base || sanitize_key( $plural_base ) !== $plural_base
-	) {
-		_doing_it_wrong(
-			'register_comment_type',
-			sprintf(
-				/* translators: 1: capability_type, 2: comment */
-				__( 'The %1$s argument must be a string, or an array of a singular and a plural string, containing only lowercase alphanumeric characters, dashes, and underscores. The default %2$s was used instead.' ),
-				'<code>capability_type</code>',
-				'<code>comment</code>'
-			),
-			'7.3.0'
-		);
-
-		$singular_base = 'comment';
-		$plural_base   = 'comments';
-	}
-
-	// A meta capability that already means something else would be checked against the wrong object.
-	foreach ( array( 'edit_', 'delete_', 'moderate_' ) as $prefix ) {
-		if ( _is_reserved_comment_type_meta_cap( $prefix . $singular_base ) ) {
-			_doing_it_wrong(
-				'register_comment_type',
-				sprintf(
-					/* translators: 1: capability_type, 2: Capability name, 3: comment */
-					__( 'The %1$s argument generates the %2$s capability, which is already mapped by core or by a post type. The default %3$s was used instead.' ),
-					'<code>capability_type</code>',
-					'<code>' . esc_html( $prefix . $singular_base ) . '</code>',
-					'<code>comment</code>'
-				),
-				'7.3.0'
-			);
-
-			$singular_base = 'comment';
-			$plural_base   = 'comments';
-			break;
-		}
-	}
-
-	$args->capability_type = array( $singular_base, $plural_base );
+	list( $singular_base, $plural_base ) = _get_comment_type_capability_bases(
+		property_exists( $args, 'capability_type' ) ? $args->capability_type : 'comment'
+	);
 
 	$capabilities = array(
 		// Meta capabilities.
@@ -929,6 +882,79 @@ function get_comment_type_capabilities( $args ): stdClass {
 	}
 
 	return (object) $capabilities;
+}
+
+/**
+ * Validates a comment type `capability_type` argument and returns its bases.
+ *
+ * An invalid base, or one that generates a reserved meta capability, falls back
+ * to 'comment' with a _doing_it_wrong() notice.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @param mixed $capability_type A base, or an array of a singular and a plural base.
+ * @return string[] {
+ *     The validated bases.
+ *
+ *     @type string $0 Singular base, used for meta capabilities.
+ *     @type string $1 Plural base, used for primitive capabilities.
+ * }
+ *
+ * @phpstan-return array{ string, string }
+ */
+function _get_comment_type_capability_bases( $capability_type ): array {
+	if ( is_string( $capability_type ) ) {
+		$capability_type = array( $capability_type, $capability_type . 's' );
+	}
+
+	// Singular base for meta capabilities, plural base for primitive capabilities.
+	list( $singular_base, $plural_base ) = is_array( $capability_type ) && 2 === count( $capability_type ) && array_is_list( $capability_type )
+		? $capability_type
+		: array( null, null );
+
+	// Each base must already be a valid key, so the generated names stay predictable.
+	if (
+		! is_string( $singular_base ) || '' === $singular_base || sanitize_key( $singular_base ) !== $singular_base
+		|| ! is_string( $plural_base ) || '' === $plural_base || sanitize_key( $plural_base ) !== $plural_base
+	) {
+		_doing_it_wrong(
+			'register_comment_type',
+			sprintf(
+				/* translators: 1: capability_type, 2: comment */
+				__( 'The %1$s argument must be a string, or an array of a singular and a plural string, containing only lowercase alphanumeric characters, dashes, and underscores. The default %2$s was used instead.' ),
+				'<code>capability_type</code>',
+				'<code>comment</code>'
+			),
+			'7.3.0'
+		);
+
+		$singular_base = 'comment';
+		$plural_base   = 'comments';
+	}
+
+	// A meta capability that already means something else would be checked against the wrong object.
+	foreach ( array( 'edit_', 'delete_', 'moderate_' ) as $prefix ) {
+		if ( _is_reserved_comment_type_meta_cap( $prefix . $singular_base ) ) {
+			_doing_it_wrong(
+				'register_comment_type',
+				sprintf(
+					/* translators: 1: capability_type, 2: Capability name, 3: comment */
+					__( 'The %1$s argument generates the %2$s capability, which is already mapped by core or by a post type. The default %3$s was used instead.' ),
+					'<code>capability_type</code>',
+					'<code>' . esc_html( $prefix . $singular_base ) . '</code>',
+					'<code>comment</code>'
+				),
+				'7.3.0'
+			);
+
+			$singular_base = 'comment';
+			$plural_base   = 'comments';
+			break;
+		}
+	}
+
+	return array( $singular_base, $plural_base );
 }
 
 /**

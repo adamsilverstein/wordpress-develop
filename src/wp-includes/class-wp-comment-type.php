@@ -100,7 +100,7 @@ final class WP_Comment_Type {
 	 * The base used to build the edit, delete, and moderate capabilities.
 	 *
 	 * Registered as an array of singular and plural bases, this holds the
-	 * singular base. Default 'comment'.
+	 * singular base. Default 'comment'. Use `cap` for the capability names.
 	 *
 	 * @since 7.3.0
 	 */
@@ -228,14 +228,21 @@ final class WP_Comment_Type {
 			unset( $args['label'] );
 		}
 
-		$capability_args = (object) $args;
-		$this->cap       = get_comment_type_capabilities( $capability_args );
+		// Validate once, so the bases passed on raise no second notice.
+		$capability_type = _get_comment_type_capability_bases( $args['capability_type'] );
+
+		$this->cap = get_comment_type_capabilities(
+			(object) array(
+				'capability_type' => $capability_type,
+				'capabilities'    => $args['capabilities'],
+			)
+		);
 
 		// The built object is the only source of `cap`, so an argument cannot replace it.
 		unset( $args['capabilities'], $args['cap'] );
 
 		// Keep the validated singular base.
-		$args['capability_type'] = $capability_args->capability_type[0];
+		$args['capability_type'] = $capability_type[0];
 
 		foreach ( $args as $property_name => $property_value ) {
 			$this->$property_name = $property_value;
