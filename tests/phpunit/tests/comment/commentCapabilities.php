@@ -529,4 +529,24 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 		$this->assertTrue( user_can( self::$admin_id, 'delete_comment', $rating_id ) );
 		$this->assertFalse( user_can( $editor->ID, 'delete_comment', $rating_id ) );
 	}
+
+	/**
+	 * A non-string or empty primitive on a type object is denied rather than
+	 * passed to WP_User::has_cap().
+	 *
+	 * @ticket 35214
+	 */
+	public function test_invalid_primitive_values_are_denied(): void {
+		$review_id = $this->make_comment( 'review' );
+		$cap       = get_comment_type_object( 'review' )->cap;
+
+		$cap->moderate_comments      = array( 'moderate_reviews' );
+		$cap->edit_others_comments   = '';
+		$cap->delete_others_comments = null;
+
+		$this->assertSame( array( 'do_not_allow' ), map_meta_cap( 'moderate_comment', self::$admin_id, $review_id ) );
+		$this->assertSame( array( 'do_not_allow' ), map_meta_cap( 'edit_comment', self::$admin_id, $review_id ) );
+		$this->assertSame( array( 'do_not_allow' ), map_meta_cap( 'delete_comment', self::$admin_id, $review_id ) );
+		$this->assertFalse( user_can( self::$admin_id, 'moderate_comment', $review_id ) );
+	}
 }

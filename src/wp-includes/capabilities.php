@@ -579,9 +579,13 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 
 			$comment_type = get_comment_type_object( $comment->comment_type );
 
-			// Unregistered and default-model types fall back to `moderate_comments`.
+			/*
+			 * Unregistered and default-model types fall back to `moderate_comments`.
+			 * The `cap` object is public, so deny a non-string or empty primitive.
+			 */
 			if ( 'moderate_comment' === $cap ) {
-				$caps[] = $comment_type ? $comment_type->cap->moderate_comments : 'moderate_comments';
+				$primitive = $comment_type ? $comment_type->cap->moderate_comments : 'moderate_comments';
+				$caps[]    = is_string( $primitive ) && '' !== $primitive ? $primitive : 'do_not_allow';
 				break;
 			}
 
@@ -619,7 +623,8 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 				// An anonymous comment has no owner, so it always takes the "others" primitive.
 				$is_own = $comment->user_id && (int) $comment->user_id === (int) $user_id;
 
-				$caps[] = $is_own ? $comment_type->cap->$own_cap : $comment_type->cap->$others_cap;
+				$primitive = $is_own ? $comment_type->cap->$own_cap : $comment_type->cap->$others_cap;
+				$caps[]    = is_string( $primitive ) && '' !== $primitive ? $primitive : 'do_not_allow';
 			}
 			break;
 		case 'unfiltered_upload':
