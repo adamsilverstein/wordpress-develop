@@ -1519,10 +1519,10 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 				);
 			}
 
-			$result = wp_trash_comment( $comment->comment_ID );
+			$result  = wp_trash_comment( $comment );
+			$comment = get_comment( $comment->comment_ID ) ?? $comment;
 
 			if ( '' !== $context ) {
-				$comment  = get_comment( $comment->comment_ID );
 				$response = $this->prepare_item_for_response( $comment, $request );
 			} else {
 				$response = new WP_REST_Response(
