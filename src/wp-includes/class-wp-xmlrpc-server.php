@@ -3880,6 +3880,7 @@ class wp_xmlrpc_server extends IXR_Server {
 	 * See wp_delete_comment() for more information on this behavior.
 	 *
 	 * @since 2.7.0
+	 * @since 7.3.0 Gated by the `delete_comment` meta capability.
 	 *
 	 * @param array $args {
 	 *     Method arguments. Note: arguments must be ordered as documented.
@@ -3907,7 +3908,7 @@ class wp_xmlrpc_server extends IXR_Server {
 			return new IXR_Error( 404, __( 'Invalid comment ID.' ) );
 		}
 
-		if ( ! current_user_can( 'edit_comment', $comment_id ) ) {
+		if ( ! current_user_can( 'delete_comment', $comment_id ) ) {
 			return new IXR_Error( 403, __( 'Sorry, you are not allowed to delete this comment.' ) );
 		}
 
