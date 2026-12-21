@@ -427,4 +427,35 @@ class Tests_Ajax_wpAjaxDimComment extends WP_Ajax_UnitTestCase {
 
 		$this->assertSame( 'approved', wp_get_comment_status( $comment_id ) );
 	}
+
+	/**
+	 * The own-edit primitive of an independent type does not allow approving one's own comment.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_dim_own_review_with_own_edit_primitive_is_denied(): void {
+		$author = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$author->add_cap( 'edit_reviews' );
+		wp_set_current_user( $author->ID );
+
+		$comment_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => $this->_post_id,
+				'comment_type'     => 'review',
+				'comment_approved' => '0',
+				'user_id'          => $author->ID,
+			)
+		);
+
+		$this->set_up_dim_request( $comment_id );
+
+		try {
+			$this->_handleAjax( 'dim-comment' );
+			$this->fail( 'Expected the request to be refused.' );
+		} catch ( WPAjaxDieStopException $e ) {
+			$this->assertSame( '-1', $e->getMessage() );
+		}
+
+		$this->assertSame( 'unapproved', wp_get_comment_status( $comment_id ) );
+	}
 }
