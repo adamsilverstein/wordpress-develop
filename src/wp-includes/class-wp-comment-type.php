@@ -229,7 +229,9 @@ final class WP_Comment_Type {
 		}
 
 		$this->cap = get_comment_type_capabilities( (object) $args );
-		unset( $args['capabilities'] );
+
+		// The built object is the only source of `cap`, so an argument cannot replace it.
+		unset( $args['capabilities'], $args['cap'] );
 
 		// Collapse an array capability type back to its singular base.
 		if ( is_array( $args['capability_type'] ) ) {
