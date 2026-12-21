@@ -472,14 +472,17 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'edit_book', (array) $comment_type_meta_caps );
 		$this->assertArrayNotHasKey( 'delete_book', (array) $comment_type_meta_caps );
 
-		// The non-colliding moderation capability is still registered.
-		$this->assertSame( 'moderate_comment', ( (array) $comment_type_meta_caps )['moderate_book'] ?? null );
+		// The colliding base falls back to 'comment', so no 'book' name is generated.
+		$this->assertArrayNotHasKey( 'moderate_book', (array) $comment_type_meta_caps );
+		$this->assertSame( 'edit_comment', get_comment_type_object( 'book_note' )->cap->edit_comment );
 	}
 
 	/**
 	 * A non-string capability name is ignored rather than stored as a translation.
 	 *
 	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_comment_type
 	 *
 	 * @covers ::get_comment_type_capabilities
 	 */
