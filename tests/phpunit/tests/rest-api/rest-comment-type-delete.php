@@ -8,6 +8,7 @@
  *
  * @covers WP_REST_Comments_Controller::check_delete_permission
  * @covers WP_REST_Comments_Controller::delete_item_permissions_check
+ * @covers WP_REST_Comments_Controller::update_item_permissions_check
  */
 class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 
@@ -116,6 +117,20 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Dispatches a REST request to set a comment's status.
+	 *
+	 * @param int    $comment_id Comment to update.
+	 * @param string $status     New status.
+	 * @return WP_REST_Response
+	 */
+	private function dispatch_status_update( int $comment_id, string $status ): WP_REST_Response {
+		$request = new WP_REST_Request( 'PUT', '/wp/v2/comments/' . $comment_id );
+		$request->set_param( 'status', $status );
+
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
 	 * @ticket 66734
 	 */
 	public function test_review_author_can_delete_own_review(): void {
@@ -195,5 +210,64 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		$response = $this->dispatch_delete( $this->make_comment( 'comment' ) );
 
 		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
+	}
+
+	/**
+	 * Trashing through an update is a delete, so editing alone is not enough.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_review_editor_cannot_trash_review_via_update(): void {
+		wp_set_current_user( self::$review_editor_id );
+
+		$comment_id = $this->make_comment( 'review', self::$author_id );
+		$response   = $this->dispatch_status_update( $comment_id, 'trash' );
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_review_editor_and_deleter_can_trash_review_via_update(): void {
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$user->add_cap( 'edit_others_reviews' );
+		$user->add_cap( 'delete_others_reviews' );
+		wp_set_current_user( $user->ID );
+
+		$comment_id = $this->make_comment( 'review', self::$author_id );
+		$response   = $this->dispatch_status_update( $comment_id, 'trash' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * Editing a comment without changing its status is not a delete.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_review_editor_can_update_review_content(): void {
+		wp_set_current_user( self::$review_editor_id );
+
+		$request = new WP_REST_Request( 'PUT', '/wp/v2/comments/' . $this->make_comment( 'review', self::$author_id ) );
+		$request->set_param( 'content', 'Edited review.' );
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_post_author_can_trash_default_comment_via_update(): void {
+		wp_set_current_user( self::$author_id );
+
+		$comment_id = $this->make_comment( 'comment' );
+		$response   = $this->dispatch_status_update( $comment_id, 'trash' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
 	}
 }

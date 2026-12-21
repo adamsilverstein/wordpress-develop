@@ -1152,6 +1152,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * @since 4.7.0
 	 * @since 7.1.1 Target post permissions are checked when a comment's parent post is changed.
 	 * @since 7.2.0 Reactions cannot be updated.
+	 * @since 7.3.0 Setting the status to 'trash' requires permission to delete the comment.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return true|WP_Error True if the request has access to update the item, error object otherwise.
@@ -1182,6 +1183,20 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return new WP_Error(
 				'rest_cannot_edit',
 				__( 'Sorry, you are not allowed to edit this comment.' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		// Trashing can delete permanently (when EMPTY_TRASH_DAYS is 0), so it is gated like a delete.
+		if (
+			isset( $request['status'] ) &&
+			'trash' === $request['status'] &&
+			'trash' !== $comment->comment_approved &&
+			! $this->check_delete_permission( $comment )
+		) {
+			return new WP_Error(
+				'rest_cannot_delete',
+				__( 'Sorry, you are not allowed to delete this comment.' ),
 				array( 'status' => rest_authorization_required_code() )
 			);
 		}
