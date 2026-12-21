@@ -349,4 +349,147 @@ class Tests_Ajax_wpAjaxDeleteComment extends WP_Ajax_UnitTestCase {
 		// Test delete.
 		$this->_test_double_action( self::$comments[2], 'delete' );
 	}
+
+	/**
+	 * Registers a comment type with an independent capability model.
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		register_comment_type( 'review', array( 'capability_type' => 'review' ) );
+	}
+
+	/**
+	 * Unregisters the test comment type.
+	 */
+	public function tear_down(): void {
+		unregister_comment_type( 'review' );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * Logs in a subscriber holding the given extra capabilities and creates a held review.
+	 *
+	 * @param string[] $caps     Capabilities to grant.
+	 * @param bool     $owns_it  Whether the user wrote the review.
+	 * @return int The review's comment ID.
+	 */
+	private function make_review_for_subscriber_with( array $caps, bool $owns_it = true ): int {
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+
+		foreach ( $caps as $cap ) {
+			$user->add_cap( $cap );
+		}
+
+		wp_set_current_user( $user->ID );
+
+		return self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_type'     => 'review',
+				'comment_approved' => '0',
+				'user_id'          => $owns_it ? $user->ID : 0,
+			)
+		);
+	}
+
+	/**
+	 * Sets up a delete-comment request.
+	 *
+	 * @param int    $comment_id Comment ID.
+	 * @param string $action     Action: 'trash', 'spam', etc.
+	 */
+	private function set_up_delete_request( int $comment_id, string $action ): void {
+		$this->_clear_post_action();
+
+		$_POST['id']          = $comment_id;
+		$_POST['_ajax_nonce'] = wp_create_nonce( 'delete-comment_' . $comment_id );
+		$_POST[ $action ]     = '1';
+		$_POST['_total']      = 1;
+		$_POST['_per_page']   = 100;
+		$_POST['_page']       = 1;
+		$_POST['_url']        = admin_url( 'edit-comments.php' );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function data_actions_on_held_comment(): array {
+		return array(
+			'trash'  => array( 'trash' ),
+			'spam'   => array( 'spam' ),
+			'delete' => array( 'delete' ),
+		);
+	}
+
+	/**
+	 * The own-edit primitive of an independent type does not allow trashing, spamming or deleting.
+	 *
+	 * @ticket 35214
+	 *
+	 * @dataProvider data_actions_on_held_comment
+	 */
+	public function test_own_edit_primitive_cannot_remove_own_review( string $action ): void {
+		$comment_id = $this->make_review_for_subscriber_with( array( 'edit_reviews' ) );
+		$this->set_up_delete_request( $comment_id, $action );
+
+		try {
+			$this->_handleAjax( 'delete-comment' );
+			$this->fail( 'Expected the request to be refused.' );
+		} catch ( WPAjaxDieStopException $e ) {
+			$this->assertSame( '-1', $e->getMessage() );
+		}
+
+		$this->assertSame( 'unapproved', wp_get_comment_status( $comment_id ) );
+	}
+
+	/**
+	 * The type's own-delete primitive allows trashing one's own comment.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_own_delete_primitive_can_trash_own_review(): void {
+		$comment_id = $this->make_review_for_subscriber_with( array( 'delete_reviews' ) );
+		$this->set_up_delete_request( $comment_id, 'trash' );
+
+		try {
+			$this->_handleAjax( 'delete-comment' );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		}
+
+		$this->assertSame( 'trash', wp_get_comment_status( $comment_id ) );
+	}
+
+	/**
+	 * The type's moderation primitive allows spamming, but not trashing.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_type_moderator_can_spam_but_not_trash_review(): void {
+		$comment_id = $this->make_review_for_subscriber_with( array( 'moderate_reviews' ), false );
+		$this->set_up_delete_request( $comment_id, 'spam' );
+
+		try {
+			$this->_handleAjax( 'delete-comment' );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		}
+
+		$this->assertSame( 'spam', wp_get_comment_status( $comment_id ), 'The moderator should be able to spam the review.' );
+
+		$this->set_up_delete_request( $comment_id, 'trash' );
+
+		try {
+			$this->_handleAjax( 'delete-comment' );
+			$this->fail( 'Expected the request to be refused.' );
+		} catch ( WPAjaxDieStopException $e ) {
+			$this->assertSame( '-1', $e->getMessage() );
+		}
+
+		$this->assertSame( 'spam', wp_get_comment_status( $comment_id ), 'The moderator should not be able to trash the review.' );
+	}
 }

@@ -668,6 +668,7 @@ function _wp_ajax_add_hierarchical_term() {
  * Handles deleting a comment via AJAX.
  *
  * @since 3.1.0
+ * @since 7.3.0 Each action is checked against the comment type's capabilities.
  */
 function wp_ajax_delete_comment() {
 	$id = isset( $_POST['id'] ) ? (int) $_POST['id'] : 0;
@@ -678,7 +679,15 @@ function wp_ajax_delete_comment() {
 		wp_die( time() );
 	}
 
-	if ( ! current_user_can( 'edit_comment', $comment->comment_ID ) ) {
+	$action = '';
+	foreach ( array( 'trash', 'untrash', 'spam', 'unspam', 'delete' ) as $requested_action ) {
+		if ( isset( $_POST[ $requested_action ] ) && '1' === $_POST[ $requested_action ] ) {
+			$action = $requested_action;
+			break;
+		}
+	}
+
+	if ( ! _wp_current_user_can_manage_comment( $comment, $action ) ) {
 		wp_die( -1 );
 	}
 
