@@ -111,4 +111,50 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpDeleteComment_Test extends WP_XMLRPC_UnitTestCa
 		$this->assertIXRError( $result );
 		$this->assertSame( 403, $result->code );
 	}
+
+	/**
+	 * A type's own capabilities do not reach a comment on a post the user cannot read.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_review_deleter_cannot_delete_review_on_unreadable_post(): void {
+		$this->make_user_with_caps( 'reviewer', array( 'delete_others_reviews' ) );
+		$comment_id = $this->make_comment( 'review', self::factory()->post->create( array( 'post_status' => 'private' ) ) );
+
+		$result = $this->myxmlrpcserver->wp_deleteComment( array( 1, 'reviewer', 'reviewer', $comment_id ) );
+
+		$this->assertIXRError( $result );
+		$this->assertSame( 403, $result->code );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * Moderating a type with its own delete capabilities does not allow deleting it.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_review_moderator_cannot_delete_review(): void {
+		$this->make_user_with_caps( 'reviewer', array( 'moderate_reviews' ) );
+		$comment_id = $this->make_comment( 'review' );
+
+		$result = $this->myxmlrpcserver->wp_deleteComment( array( 1, 'reviewer', 'reviewer', $comment_id ) );
+
+		$this->assertIXRError( $result );
+		$this->assertSame( 403, $result->code );
+	}
+
+	/**
+	 * The default model is unchanged: an editor deletes a comment on a private post.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_editor_can_delete_default_comment_on_private_post(): void {
+		$this->make_user_by_role( 'editor' );
+		$comment_id = $this->make_comment( 'comment', self::factory()->post->create( array( 'post_status' => 'private' ) ) );
+
+		$result = $this->myxmlrpcserver->wp_deleteComment( array( 1, 'editor', 'editor', $comment_id ) );
+
+		$this->assertNotIXRError( $result );
+		$this->assertTrue( $result );
+	}
 }

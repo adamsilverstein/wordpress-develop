@@ -176,16 +176,17 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 	/**
 	 * Creates a review with the given status and author.
 	 *
-	 * @param string $status  Comment status ('0' or '1').
-	 * @param int    $user_id Comment author.
+	 * @param string $status      Comment status ('0' or '1').
+	 * @param int    $user_id     Comment author.
+	 * @param string $post_status Optional. Status of the review's post. Default 'publish'.
 	 * @return int The new comment ID.
 	 */
-	private function make_review( string $status, int $user_id ): int {
+	private function make_review( string $status, int $user_id, string $post_status = 'publish' ): int {
 		register_comment_type( 'review', array( 'capability_type' => 'review' ) );
 
 		return self::factory()->comment->create(
 			array(
-				'comment_post_ID'  => self::factory()->post->create(),
+				'comment_post_ID'  => self::factory()->post->create( array( 'post_status' => $post_status ) ),
 				'comment_type'     => 'review',
 				'comment_approved' => $status,
 				'user_id'          => $user_id,
@@ -275,5 +276,57 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 
 		$this->assertNotIXRError( $result );
 		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * A type's own capabilities do not reach a comment on a post the user cannot read.
+	 *
+	 * @ticket 66734
+	 *
+	 * @dataProvider data_review_status_changes
+	 *
+	 * @param string $status New status.
+	 */
+	public function test_review_moderator_cannot_change_status_on_unreadable_post( string $status ): void {
+		$this->make_user_with_caps( 'reviewer', array( 'edit_others_reviews', 'moderate_reviews', 'delete_others_reviews' ) );
+		$comment_id = $this->make_review( '0', self::factory()->user->create(), 'private' );
+
+		$result = $this->myxmlrpcserver->wp_editComment( array( 1, 'reviewer', 'reviewer', $comment_id, array( 'status' => $status ) ) );
+
+		$this->assertIXRError( $result );
+		$this->assertSame( 403, $result->code );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * Data provider for review status changes.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function data_review_status_changes(): array {
+		return array(
+			'approve' => array( 'approve' ),
+			'trash'   => array( 'trash' ),
+		);
+	}
+
+	/**
+	 * The default model is unchanged: editing the parent post implies moderating.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_post_author_can_approve_default_comment_on_own_post(): void {
+		$author_id  = $this->make_user_by_role( 'author' );
+		$comment_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::factory()->post->create( array( 'post_author' => $author_id ) ),
+				'comment_approved' => '0',
+			)
+		);
+
+		$result = $this->myxmlrpcserver->wp_editComment( array( 1, 'author', 'author', $comment_id, array( 'status' => 'approve' ) ) );
+
+		$this->assertNotIXRError( $result );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
 	}
 }
