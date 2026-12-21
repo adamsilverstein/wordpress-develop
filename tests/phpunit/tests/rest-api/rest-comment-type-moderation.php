@@ -755,4 +755,44 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( 'approved', wp_get_comment_status( $comment_id ) );
 	}
+
+	/**
+	 * Without a per-row gate, the collection would return edit-only fields of
+	 * comments that the single-item route refuses.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_edit_context_collection_omits_review_comments_for_global_moderator(): void {
+		$review_id  = $this->make_comment( 'review' );
+		$comment_id = $this->make_comment( 'comment' );
+		wp_set_current_user( self::$admin_id );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/comments' );
+		$request->set_param( 'context', 'edit' );
+		$request->set_param( 'post', self::$post_id );
+		$request->set_param( 'type', 'review' );
+		$reviews = rest_get_server()->dispatch( $request );
+		$request->set_param( 'type', 'comment' );
+		$comments = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $reviews->get_status() );
+		$this->assertNotContains( $review_id, wp_list_pluck( $reviews->get_data(), 'id' ), 'The review must not be returned in edit context.' );
+		$this->assertContains( $comment_id, wp_list_pluck( $comments->get_data(), 'id' ), 'Default comments must still be returned.' );
+	}
+
+	/**
+	 * @ticket 35214
+	 */
+	public function test_view_context_collection_still_returns_approved_review_comments(): void {
+		$review_id = $this->make_comment( 'review' );
+		wp_set_current_user( self::$admin_id );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/comments' );
+		$request->set_param( 'type', 'review' );
+		$request->set_param( 'post', self::$post_id );
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertContains( $review_id, wp_list_pluck( $response->get_data(), 'id' ) );
+	}
 }

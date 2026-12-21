@@ -263,6 +263,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Retrieves a list of comment items.
 	 *
 	 * @since 4.7.0
+	 * @since 7.3.0 In the edit context, comments of a type with its own capabilities require `moderate_comment`.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return WP_REST_Response|WP_Error Response object on success, or error object on failure.
@@ -380,8 +381,23 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 				}
 			}
 
+			$is_edit_context = 'edit' === $request['context'];
+
 			foreach ( $query_result as $comment ) {
 				if ( ! $this->check_read_permission( $comment, $request ) ) {
+					continue;
+				}
+
+				/*
+				 * Match get_item_permissions_check(): the global primitive that gates
+				 * this collection does not reach a type with its own capabilities.
+				 */
+				if (
+					$is_edit_context && (
+						! $comment instanceof WP_Comment ||
+						( $this->has_comment_type_capabilities( $comment ) && ! current_user_can( 'moderate_comment', $comment->comment_ID ) )
+					)
+				) {
 					continue;
 				}
 
