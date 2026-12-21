@@ -656,4 +656,40 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 
 		$this->assertSame( 200, $this->dispatch_delete( $comment_id )->get_status() );
 	}
+
+	/**
+	 * Data provider for review post statuses and whether trashing is advertised.
+	 *
+	 * @return array<string, array{0: string, 1: bool}>
+	 */
+	public function data_trash_action_post_statuses(): array {
+		return array(
+			'readable post'   => array( 'publish', true ),
+			'unreadable post' => array( 'private', false ),
+		);
+	}
+
+	/**
+	 * The trash action is only advertised where DELETE would succeed.
+	 *
+	 * @ticket 66734
+	 *
+	 * @covers WP_REST_Comments_Controller::get_available_actions
+	 *
+	 * @dataProvider data_trash_action_post_statuses
+	 *
+	 * @param string $post_status Status of the review's post.
+	 * @param bool   $advertised  Whether the trash action is expected.
+	 */
+	public function test_trash_action_follows_read_post_gate( string $post_status, bool $advertised ): void {
+		wp_set_current_user( self::$review_deleter_id );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/comments' );
+		$request->set_param( 'context', 'edit' );
+
+		$controller = new WP_REST_Comments_Controller();
+		$response   = $controller->prepare_item_for_response( get_comment( $this->make_held_review( $post_status ) ), $request );
+
+		$this->assertSame( $advertised, array_key_exists( 'https://api.w.org/action-trash', $response->get_links() ) );
+	}
 }

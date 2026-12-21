@@ -1433,12 +1433,9 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			);
 		}
 
-		// A type's own capabilities do not consult the post, so do not reach a comment on a post the user cannot read.
-		$type         = strtolower( $comment->comment_type );
-		$has_own_caps = $this->comment_type_overrides_actions( $comment, array( 'edit', 'delete', 'moderate' ) );
-		$post         = $has_own_caps && $comment->comment_post_ID ? get_post( (int) $comment->comment_post_ID ) : null;
+		$type = strtolower( $comment->comment_type );
 
-		if ( $post && ! $this->check_read_post_permission( $post, $request ) ) {
+		if ( ! $this->can_reach_comment_post( $comment, $request ) ) {
 			return new WP_Error(
 				'rest_cannot_delete',
 				__( 'Sorry, you are not allowed to delete this comment.' ),
@@ -1824,7 +1821,10 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 
 		$rels = array();
 
-		if ( 'trash' !== $comment->comment_approved && $this->check_delete_permission( $comment ) ) {
+		if ( 'trash' !== $comment->comment_approved
+			&& $this->check_delete_permission( $comment )
+			&& $this->can_reach_comment_post( $comment, $request )
+		) {
 			/** This filter is documented in wp-includes/rest-api/endpoints/class-wp-rest-comments-controller.php */
 			if ( apply_filters( 'rest_comment_trashable', ( EMPTY_TRASH_DAYS > 0 ), $comment ) ) {
 				$rels[] = 'https://api.w.org/action-trash';
@@ -2635,6 +2635,28 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		return current_user_can( 'delete_comment', $comment->comment_ID );
+	}
+
+	/**
+	 * Checks whether the current user may act on a comment given its post.
+	 *
+	 * A type's own capabilities do not consult the post, so they must not reach a
+	 * comment on a post the user cannot read. Other comments are unaffected.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment      $comment Comment object.
+	 * @param WP_REST_Request $request Request object.
+	 * @return bool Whether the comment's post does not stand in the way.
+	 */
+	private function can_reach_comment_post( WP_Comment $comment, WP_REST_Request $request ): bool {
+		if ( ! $comment->comment_post_ID || ! $this->comment_type_overrides_actions( $comment, array( 'edit', 'delete', 'moderate' ) ) ) {
+			return true;
+		}
+
+		$post = get_post( (int) $comment->comment_post_ID );
+
+		return ! $post || $this->check_read_post_permission( $post, $request );
 	}
 
 	/**
