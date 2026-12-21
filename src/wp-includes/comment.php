@@ -524,9 +524,16 @@ function register_comment_type( string $comment_type, array $args = array() ) {
 		return new WP_Error( 'comment_type_reserved', __( 'This comment type name is reserved.' ) );
 	}
 
+	$is_reregistration = isset( $wp_comment_types[ $comment_type ] );
+
 	$comment_type_object = new WP_Comment_Type( $comment_type, $args );
 
 	$wp_comment_types[ $comment_type ] = $comment_type_object;
+
+	// Drop meta capability translations left by the replaced registration.
+	if ( $is_reregistration ) {
+		_rebuild_comment_type_meta_capabilities();
+	}
 
 	/**
 	 * Fires after a comment type is registered.
@@ -565,14 +572,13 @@ function register_comment_type( string $comment_type, array $args = array() ) {
  *
  * @since 7.3.0
  *
- * @global array<string, WP_Comment_Type> $wp_comment_types       List of comment types.
- * @global array<string, string>          $comment_type_meta_caps Used to remove meta capabilities.
+ * @global array<string, WP_Comment_Type> $wp_comment_types List of comment types.
  *
  * @param string $comment_type Comment type key.
  * @return true|WP_Error True on success, WP_Error on failure or if the comment type doesn't exist.
  */
 function unregister_comment_type( string $comment_type ) {
-	global $wp_comment_types, $comment_type_meta_caps;
+	global $wp_comment_types;
 
 	$comment_type_object = get_comment_type_object( $comment_type );
 
@@ -585,13 +591,10 @@ function unregister_comment_type( string $comment_type ) {
 		return new WP_Error( 'invalid_comment_type', __( 'Unregistering a built-in comment type is not allowed.' ) );
 	}
 
-	foreach ( (array) $comment_type_object->cap as $custom_cap ) {
-		if ( is_string( $custom_cap ) ) {
-			unset( $comment_type_meta_caps[ $custom_cap ] );
-		}
-	}
-
 	unset( $wp_comment_types[ $comment_type ] );
+
+	// Another type may share a translation, so rebuild rather than unset by name.
+	_rebuild_comment_type_meta_capabilities();
 
 	/**
 	 * Fires after a comment type is unregistered.
@@ -853,8 +856,9 @@ function get_comment_type_capabilities( $args ): stdClass {
  * @global array<string, string> $post_type_meta_caps    Post type meta capabilities, checked for collisions.
  *
  * @param array<mixed> $capabilities Comment type capabilities, keyed by generic capability name.
+ * @param bool         $notify       Optional. Whether to report skipped names. Default true.
  */
-function _comment_type_meta_capabilities( array $capabilities ): void {
+function _comment_type_meta_capabilities( array $capabilities, bool $notify = true ): void {
 	global $comment_type_meta_caps, $post_type_meta_caps;
 
 	foreach ( array( 'edit_comment', 'delete_comment', 'moderate_comment' ) as $core ) {
@@ -865,6 +869,10 @@ function _comment_type_meta_capabilities( array $capabilities ): void {
 		}
 
 		if ( isset( $post_type_meta_caps[ $custom ] ) ) {
+			if ( ! $notify ) {
+				continue;
+			}
+
 			_doing_it_wrong(
 				'register_comment_type',
 				sprintf(
@@ -878,6 +886,28 @@ function _comment_type_meta_capabilities( array $capabilities ): void {
 		}
 
 		$comment_type_meta_caps[ $custom ] = $core;
+	}
+}
+
+/**
+ * Rebuilds the comment type meta capability translations from the registered types.
+ *
+ * Translations are keyed by custom name and can be shared by several types,
+ * so they are rebuilt instead of removed one type at a time.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @global array<string, string>          $comment_type_meta_caps Used to store comment type meta capabilities.
+ * @global array<string, WP_Comment_Type> $wp_comment_types       List of comment types.
+ */
+function _rebuild_comment_type_meta_capabilities(): void {
+	global $comment_type_meta_caps, $wp_comment_types;
+
+	$comment_type_meta_caps = array();
+
+	foreach ( (array) $wp_comment_types as $comment_type_object ) {
+		_comment_type_meta_capabilities( get_object_vars( $comment_type_object->cap ), false );
 	}
 }
 

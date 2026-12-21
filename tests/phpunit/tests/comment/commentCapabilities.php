@@ -571,4 +571,37 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 		$this->assertFalse( user_can( self::$admin_id, 'moderate_comment', $review_id ) );
 		$this->assertFalse( user_can( self::$admin_id, 'edit_comment', $review_id ) );
 	}
+
+	/**
+	 * Unregistering a type keeps a translation another type still uses.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_unregistering_type_keeps_translation_shared_with_another_type(): void {
+		register_comment_type( 'review_reply', array( 'capability_type' => 'review' ) );
+
+		$review_id = $this->make_comment( 'review' );
+
+		$moderator = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$moderator->add_cap( 'moderate_reviews' );
+
+		unregister_comment_type( 'review_reply' );
+
+		$this->assertTrue( user_can( $moderator->ID, 'moderate_review', $review_id ) );
+	}
+
+	/**
+	 * Re-registering a type with a new base drops its old translations.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_reregistering_type_drops_stale_translations(): void {
+		global $comment_type_meta_caps;
+
+		register_comment_type( 'review', array( 'capability_type' => 'critique' ) );
+
+		$this->assertArrayHasKey( 'moderate_critique', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'moderate_review', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'edit_review', (array) $comment_type_meta_caps );
+	}
 }
