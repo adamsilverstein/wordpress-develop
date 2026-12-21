@@ -598,4 +598,161 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 	}
+
+	/*
+	 * Security hardening: status changes, read access, collections and parents.
+	 */
+
+	/**
+	 * Creates a held comment of the given type.
+	 *
+	 * @param string $comment_type Comment type slug.
+	 * @param int    $user_id      Optional. Comment author. Default 0 (anonymous).
+	 * @param int    $post_id      Optional. Post to attach the comment to. Default 0 (the shared post).
+	 * @return int The new comment ID.
+	 */
+	private function make_held_comment( string $comment_type, int $user_id = 0, int $post_id = 0 ): int {
+		return self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => $post_id ? $post_id : self::$post_id,
+				'comment_type'     => $comment_type,
+				'comment_approved' => '0',
+				'user_id'          => $user_id,
+			)
+		);
+	}
+
+	/**
+	 * Creates a subscriber holding the given extra primitive.
+	 *
+	 * @param string $cap Primitive capability to grant.
+	 * @return int The new user ID.
+	 */
+	private function make_user_with_cap( string $cap ): int {
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$user->add_cap( $cap );
+
+		return $user->ID;
+	}
+
+	/**
+	 * Dispatches a REST request that changes a comment's status.
+	 *
+	 * @param int    $comment_id Comment to update.
+	 * @param string $status     New status.
+	 * @return WP_REST_Response
+	 */
+	private function dispatch_status( int $comment_id, string $status ): WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/wp/v2/comments/' . $comment_id );
+		$request->set_param( 'status', $status );
+
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * The type's own edit primitive lets authors edit their comments, but not
+	 * moderate them, or pre-moderation of the type could be bypassed.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_review_author_cannot_approve_own_held_review(): void {
+		$author_id  = $this->make_user_with_cap( 'edit_reviews' );
+		$comment_id = $this->make_held_comment( 'review', $author_id );
+		wp_set_current_user( $author_id );
+
+		$response = $this->dispatch_status( $comment_id, 'approved' );
+
+		$this->assertErrorResponse( 'rest_comment_invalid_status', $response, 403 );
+		$this->assertSame( 'unapproved', wp_get_comment_status( $comment_id ) );
+	}
+
+	/**
+	 * @ticket 35214
+	 */
+	public function test_review_author_can_edit_own_held_review_content(): void {
+		$author_id  = $this->make_user_with_cap( 'edit_reviews' );
+		$comment_id = $this->make_held_comment( 'review', $author_id );
+		wp_set_current_user( $author_id );
+
+		$response = $this->dispatch_update( $comment_id );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * Re-sending the current status is not a status change.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_review_author_can_resend_unchanged_status(): void {
+		$author_id  = $this->make_user_with_cap( 'edit_reviews' );
+		$comment_id = $this->make_held_comment( 'review', $author_id );
+		wp_set_current_user( $author_id );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/comments/' . $comment_id );
+		$request->set_param( 'content', 'Updated content' );
+		$request->set_param( 'status', 'hold' );
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'unapproved', wp_get_comment_status( $comment_id ) );
+	}
+
+	/**
+	 * @ticket 35214
+	 */
+	public function test_review_editor_cannot_spam_review(): void {
+		$comment_id = $this->make_comment( 'review' );
+		wp_set_current_user( self::$review_editor_id );
+
+		$response = $this->dispatch_status( $comment_id, 'spam' );
+
+		$this->assertErrorResponse( 'rest_comment_invalid_status', $response, 403 );
+		$this->assertSame( 'approved', wp_get_comment_status( $comment_id ) );
+	}
+
+	/**
+	 * @ticket 35214
+	 */
+	public function test_review_moderator_can_approve_held_review(): void {
+		$comment_id = $this->make_held_comment( 'review' );
+		wp_set_current_user( self::$review_moderator_id );
+
+		$response = $this->dispatch_status( $comment_id, 'approved' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'approved', wp_get_comment_status( $comment_id ) );
+	}
+
+	/**
+	 * A bare global `moderate_comments` does not reach an independent type.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_admin_without_type_caps_cannot_approve_held_review(): void {
+		$comment_id = $this->make_held_comment( 'review' );
+		wp_set_current_user( self::$admin_id );
+
+		$response = $this->dispatch_status( $comment_id, 'approved' );
+
+		$this->assertErrorResponse( 'rest_cannot_edit', $response, 403 );
+		$this->assertSame( 'unapproved', wp_get_comment_status( $comment_id ) );
+	}
+
+	/**
+	 * The default model keeps letting a post's editor moderate its comments.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_post_author_can_still_approve_default_comment_on_own_post(): void {
+		$author_id  = self::factory()->user->create( array( 'role' => 'author' ) );
+		$post_id    = self::factory()->post->create( array( 'post_author' => $author_id ) );
+		$comment_id = $this->make_held_comment( 'comment', 0, $post_id );
+		wp_set_current_user( $author_id );
+
+		$response = $this->dispatch_status( $comment_id, 'approved' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'approved', wp_get_comment_status( $comment_id ) );
+	}
 }

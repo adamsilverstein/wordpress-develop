@@ -1152,6 +1152,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * @since 4.7.0
 	 * @since 7.1.1 Target post permissions are checked when a comment's parent post is changed.
 	 * @since 7.2.0 Reactions cannot be updated.
+	 * @since 7.3.0 Status changes to a comment type with its own capabilities require `moderate_comment`.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return true|WP_Error True if the request has access to update the item, error object otherwise.
@@ -1182,6 +1183,24 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return new WP_Error(
 				'rest_cannot_edit',
 				__( 'Sorry, you are not allowed to edit this comment.' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		/*
+		 * A type with its own capabilities separates editing from moderation, so
+		 * its edit primitives must not approve, hold, spam or trash a comment.
+		 */
+		if (
+			isset( $request['status'] ) &&
+			$this->has_comment_type_capabilities( $comment ) &&
+			$this->is_comment_status_change( $request['status'], $comment ) &&
+			! current_user_can( 'moderate_comment', $comment->comment_ID )
+		) {
+			return new WP_Error(
+				'rest_comment_invalid_status',
+				/* translators: %s: Request parameter. */
+				sprintf( __( "Sorry, you are not allowed to edit '%s' for comments." ), 'status' ),
 				array( 'status' => rest_authorization_required_code() )
 			);
 		}
@@ -2555,6 +2574,72 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		return current_user_can( 'edit_comment', $comment->comment_ID );
+	}
+
+	/**
+	 * Checks whether a comment's type has its own edit or moderation capabilities.
+	 *
+	 * Notes and reactions are excluded; they are gated by their own rules.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment $comment Comment object.
+	 * @return bool Whether the comment's type has its own capabilities.
+	 */
+	private function has_comment_type_capabilities( WP_Comment $comment ): bool {
+		$type = strtolower( $comment->comment_type );
+
+		if ( in_array( $type, array( 'note', 'reaction' ), true ) ) {
+			return false;
+		}
+
+		$comment_type = get_comment_type_object( $type );
+
+		if ( ! $comment_type ) {
+			return false;
+		}
+
+		return 'edit_comment' !== $comment_type->cap->edit_comment
+			|| 'moderate_comments' !== $comment_type->cap->moderate_comments;
+	}
+
+	/**
+	 * Checks whether a status request would change a comment's status.
+	 *
+	 * Mirrors the statuses handled by handle_status_param().
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param mixed      $new_status Requested comment status.
+	 * @param WP_Comment $comment    Comment object.
+	 * @return bool Whether the status would change.
+	 */
+	private function is_comment_status_change( $new_status, WP_Comment $comment ): bool {
+		if ( ! is_string( $new_status ) && ! is_int( $new_status ) ) {
+			return false;
+		}
+
+		$new_status = (string) $new_status;
+		$current    = $comment->comment_approved;
+
+		switch ( $new_status ) {
+			case 'approved':
+			case 'approve':
+			case '1':
+				return '1' !== $current;
+			case 'hold':
+			case '0':
+				return '0' !== $current;
+			case 'spam':
+			case 'trash':
+				return $new_status !== $current;
+			case 'unspam':
+				return 'spam' === $current;
+			case 'untrash':
+				return 'trash' === $current;
+		}
+
+		return false;
 	}
 
 	/**
