@@ -225,6 +225,163 @@ class Tests_REST_Note_Capabilities extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Dispatches a REST request to change a comment's status.
+	 *
+	 * @param int                  $comment_id Comment to update.
+	 * @param string               $status     New status.
+	 * @param array<string, mixed> $params     Optional. Extra request parameters. Default empty array.
+	 * @return WP_REST_Response
+	 */
+	private function dispatch_status( int $comment_id, string $status, array $params = array() ): WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/wp/v2/comments/' . $comment_id );
+		$request->set_param( 'status', $status );
+		foreach ( $params as $key => $value ) {
+			$request->set_param( $key, $value );
+		}
+
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * Resolving someone else's note must not rewrite its author data or re-filter its content.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_resolving_another_users_note_changes_only_its_status(): void {
+		$content = 'Admin <iframe src="https://example.org/"></iframe> text';
+		$note_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'   => self::$post_id,
+				'comment_type'      => 'note',
+				'comment_approved'  => '0',
+				'comment_content'   => $content,
+				'comment_author_IP' => '192.0.2.1',
+				'comment_agent'     => 'AdminUA',
+				'user_id'           => self::$admin_id,
+			)
+		);
+
+		$server = $_SERVER;
+
+		$_SERVER['REMOTE_ADDR']     = '203.0.113.9';
+		$_SERVER['HTTP_USER_AGENT'] = 'AuthorUA';
+
+		$edit_comment = new MockAction();
+		add_action( 'edit_comment', array( $edit_comment, 'action' ) );
+
+		wp_set_current_user( self::$author_id );
+		$response = $this->dispatch_status( $note_id, 'approved' );
+
+		$_SERVER = $server;
+
+		$this->assertSame( 200, $response->get_status() );
+
+		$note = get_comment( $note_id );
+		$this->assertInstanceOf( WP_Comment::class, $note );
+		$this->assertSame( '1', $note->comment_approved );
+		$this->assertSame( '192.0.2.1', $note->comment_author_IP );
+		$this->assertSame( 'AdminUA', $note->comment_agent );
+		$this->assertSame( $content, $note->comment_content );
+		$this->assertSame( 0, $edit_comment->get_call_count(), 'A status change should not go through wp_update_comment().' );
+	}
+
+	/**
+	 * Re-sending the current status succeeds without changing anything.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_resolving_an_already_resolved_note_succeeds(): void {
+		$note_id = $this->make_note( self::$admin_id );
+		wp_set_comment_status( $note_id, 'approve' );
+
+		wp_set_current_user( self::$author_id );
+
+		$this->assertSame( 200, $this->dispatch_status( $note_id, 'approved' )->get_status() );
+		$this->assertSame( '1', get_comment( $note_id )->comment_approved ?? null );
+	}
+
+	/**
+	 * Someone who cannot edit or delete a note cannot undo its owner's trashing or spamming of it.
+	 *
+	 * @ticket 66734
+	 *
+	 * @testWith ["trash"]
+	 *           ["spam"]
+	 *
+	 * @param string $status Status the note owner moved the note to.
+	 */
+	public function test_resolution_exception_does_not_restore_a_removed_note( string $status ): void {
+		$note_id = $this->make_note( self::$admin_id );
+		wp_set_comment_status( $note_id, $status );
+
+		wp_set_current_user( self::$author_id );
+
+		$this->assertErrorResponse( 'rest_cannot_edit', $this->dispatch_status( $note_id, 'hold' ), 403 );
+		$this->assertSame( $status, get_comment( $note_id )->comment_approved ?? null );
+	}
+
+	/**
+	 * Only a status, and parameters that shape the response, pass the resolution exception.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_resolution_exception_rejects_parameters_outside_its_allow_list(): void {
+		$written = null;
+
+		register_rest_field(
+			'comment',
+			'plugin_field',
+			array(
+				'update_callback' => static function ( $value ) use ( &$written ): bool {
+					$written = $value;
+					return true;
+				},
+			)
+		);
+
+		wp_set_current_user( self::$author_id );
+		$note_id  = $this->make_note( self::$admin_id );
+		$response = $this->dispatch_status( $note_id, 'approved', array( 'plugin_field' => 'written' ) );
+
+		global $wp_rest_additional_fields;
+		unset( $wp_rest_additional_fields['comment']['plugin_field'] );
+
+		$this->assertErrorResponse( 'rest_cannot_edit', $response, 403 );
+		$this->assertNull( $written );
+		$this->assertSame( '0', get_comment( $note_id )->comment_approved ?? null );
+	}
+
+	/**
+	 * `unapproved` is not a status update_item() can set.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_resolution_exception_rejects_unapproved(): void {
+		wp_set_current_user( self::$author_id );
+
+		$this->assertErrorResponse( 'rest_cannot_edit', $this->dispatch_status( $this->make_note( self::$admin_id ), 'unapproved' ), 403 );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_resolution_exception_accepts_response_parameters(): void {
+		wp_set_current_user( self::$author_id );
+
+		$response = $this->dispatch_status(
+			$this->make_note( self::$admin_id ),
+			'approved',
+			array(
+				'context' => 'edit',
+				'_locale' => 'user',
+				'_fields' => 'id,status',
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
 	 * @ticket 66734
 	 */
 	public function test_only_the_reactor_can_delete_a_reaction(): void {
