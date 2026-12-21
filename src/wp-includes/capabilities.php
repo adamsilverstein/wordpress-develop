@@ -577,7 +577,8 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 				break;
 			}
 
-			$comment_type = get_comment_type_object( $comment->comment_type );
+			// Registered keys are lowercase; match a stored type regardless of case.
+			$comment_type = get_comment_type_object( strtolower( $comment->comment_type ) );
 
 			/*
 			 * Unregistered and default-model types fall back to `moderate_comments`.

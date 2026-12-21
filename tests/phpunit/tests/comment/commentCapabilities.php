@@ -549,4 +549,26 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 		$this->assertSame( array( 'do_not_allow' ), map_meta_cap( 'delete_comment', self::$admin_id, $review_id ) );
 		$this->assertFalse( user_can( self::$admin_id, 'moderate_comment', $review_id ) );
 	}
+
+	/**
+	 * A stored type that differs from the registered key only in case resolves
+	 * to the registered type, as the REST controller already assumes.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_comment_type_lookup_is_case_insensitive(): void {
+		global $wpdb;
+
+		$review_id = $this->make_comment( 'review' );
+		$wpdb->update( $wpdb->comments, array( 'comment_type' => 'Review' ), array( 'comment_ID' => $review_id ) );
+		clean_comment_cache( $review_id );
+
+		$moderator = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$moderator->add_cap( 'moderate_reviews' );
+
+		$this->assertSame( 'Review', get_comment( $review_id )->comment_type );
+		$this->assertTrue( user_can( $moderator->ID, 'moderate_comment', $review_id ) );
+		$this->assertFalse( user_can( self::$admin_id, 'moderate_comment', $review_id ) );
+		$this->assertFalse( user_can( self::$admin_id, 'edit_comment', $review_id ) );
+	}
 }
