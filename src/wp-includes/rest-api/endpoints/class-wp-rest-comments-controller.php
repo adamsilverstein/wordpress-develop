@@ -1413,7 +1413,8 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Checks if a given request has access to delete a comment.
 	 *
 	 * @since 4.7.0
-	 * @since 7.3.0 Deleting is gated by the `delete_comment` meta capability.
+	 * @since 7.3.0 Deleting is gated by the `delete_comment` meta capability, and a type
+	 *              with its own capabilities also requires read access to the post.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return true|WP_Error True if the request has access to delete the item, error object otherwise.
@@ -1432,7 +1433,25 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			);
 		}
 
-		if ( 'reaction' === strtolower( $comment->comment_type ) ) {
+		// A type's own capabilities do not consult the post, so do not reach a comment on a post the user cannot read.
+		$type         = strtolower( $comment->comment_type );
+		$type_object  = get_comment_type_object( $type );
+		$has_own_caps = $type_object && ! in_array( $type, array( 'note', 'reaction' ), true ) && (
+			'edit_comment' !== $type_object->cap->edit_comment ||
+			'delete_comment' !== $type_object->cap->delete_comment ||
+			'moderate_comments' !== $type_object->cap->moderate_comments
+		);
+		$post         = $has_own_caps && $comment->comment_post_ID ? get_post( (int) $comment->comment_post_ID ) : null;
+
+		if ( $post && ! $this->check_read_post_permission( $post, $request ) ) {
+			return new WP_Error(
+				'rest_cannot_delete',
+				__( 'Sorry, you are not allowed to delete this comment.' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		if ( 'reaction' === $type ) {
 			// A reaction speaks for its author, so only they can remove it.
 			if ( get_current_user_id() !== (int) $comment->user_id ) {
 				return new WP_Error(

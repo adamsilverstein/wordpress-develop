@@ -273,15 +273,16 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * Creates a held review with private author data on a private post.
+	 * Creates a held review with private author data.
 	 *
+	 * @param string $post_status Optional. Status of the review's post. Default 'publish'.
 	 * @return int The new comment ID.
 	 */
-	private function make_private_review(): int {
+	private function make_held_review( string $post_status = 'publish' ): int {
 		$post_id = self::factory()->post->create(
 			array(
 				'post_author' => self::$author_id,
-				'post_status' => 'private',
+				'post_status' => $post_status,
 			)
 		);
 
@@ -305,7 +306,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	public function test_force_delete_response_is_minimal_for_user_who_cannot_read_comment(): void {
 		wp_set_current_user( self::$review_deleter_id );
 
-		$comment_id = $this->make_private_review();
+		$comment_id = $this->make_held_review();
 		$response   = $this->dispatch_delete( $comment_id );
 
 		$this->assertSame( 200, $response->get_status() );
@@ -324,7 +325,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	public function test_trash_response_is_minimal_for_user_who_cannot_read_comment(): void {
 		wp_set_current_user( self::$review_deleter_id );
 
-		$comment_id = $this->make_private_review();
+		$comment_id = $this->make_held_review();
 		$request    = new WP_REST_Request( 'DELETE', '/wp/v2/comments/' . $comment_id );
 		$response   = rest_get_server()->dispatch( $request );
 
@@ -379,7 +380,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	public function test_delete_response_uses_edit_context_for_review_moderator(): void {
 		wp_set_current_user( self::$review_moderator_id );
 
-		$response = $this->dispatch_delete( $this->make_private_review() );
+		$response = $this->dispatch_delete( $this->make_held_review() );
 		$previous = $response->get_data()['previous'];
 
 		$this->assertSame( 200, $response->get_status() );
@@ -508,5 +509,55 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 
 		wp_set_current_user( $editor_id );
 		$this->assertSame( 200, $this->dispatch_delete( $reaction_id )->get_status() );
+	}
+
+	/**
+	 * Data provider for users who may delete reviews.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function data_review_deleters(): array {
+		return array(
+			'type moderator' => array( 'review_moderator_id' ),
+			'type deleter'   => array( 'review_deleter_id' ),
+		);
+	}
+
+	/**
+	 * A type's own capabilities do not consult the post, so they do not reach a
+	 * comment on a post the user cannot read.
+	 *
+	 * @ticket 66734
+	 *
+	 * @dataProvider data_review_deleters
+	 *
+	 * @param string $user Name of the static property holding the user ID.
+	 */
+	public function test_review_cannot_be_deleted_on_unreadable_post( string $user ): void {
+		wp_set_current_user( self::${$user} );
+
+		$comment_id = $this->make_held_review( 'private' );
+
+		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_delete( $comment_id ), 403 );
+		$this->assertInstanceOf( WP_Comment::class, get_comment( $comment_id ) );
+	}
+
+	/**
+	 * The default model is unchanged: a moderator can delete a comment on a private post.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_editor_can_delete_default_comment_on_private_post(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$post_id    = self::factory()->post->create(
+			array(
+				'post_author' => self::$author_id,
+				'post_status' => 'private',
+			)
+		);
+		$comment_id = self::factory()->comment->create( array( 'comment_post_ID' => $post_id ) );
+
+		$this->assertSame( 200, $this->dispatch_delete( $comment_id )->get_status() );
 	}
 }
