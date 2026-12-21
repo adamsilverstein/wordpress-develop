@@ -1244,6 +1244,60 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A post type with the 'comment' base does not reserve the comment meta capabilities.
+	 *
+	 * Such a post type maps `edit_comment` and `delete_comment`; without the exemption
+	 * every comment type with the default base would raise a notice, including the
+	 * built-ins re-registered on a locale change.
+	 *
+	 * @ticket 35214
+	 *
+	 * @covers ::get_comment_type_capabilities
+	 * @covers ::_is_reserved_comment_type_meta_cap
+	 * @covers ::create_initial_comment_types
+	 */
+	public function test_post_type_with_comment_base_does_not_reserve_comment_meta_caps(): void {
+		global $post_type_meta_caps;
+
+		$original_meta_caps = $post_type_meta_caps;
+
+		register_post_type(
+			'sec_comment_cpt',
+			array(
+				'capability_type' => 'comment',
+				'map_meta_cap'    => true,
+			)
+		);
+
+		$reserved = array(
+			_is_reserved_comment_type_meta_cap( 'edit_comment' ),
+			_is_reserved_comment_type_meta_cap( 'delete_comment' ),
+			_is_reserved_comment_type_meta_cap( 'moderate_comment' ),
+		);
+
+		$caps = get_comment_type_capabilities(
+			(object) array(
+				'capability_type' => 'comment',
+				'capabilities'    => array( 'delete_comment' => 'delete_comment' ),
+			)
+		);
+
+		register_comment_type( 'sec_review', array( 'label' => 'Reviews' ) );
+
+		/** This action is documented in wp-includes/class-wp-locale-switcher.php */
+		do_action( 'change_locale', 'en_US' );
+
+		unregister_comment_type( 'sec_review' );
+		unregister_post_type( 'sec_comment_cpt' );
+		$post_type_meta_caps = $original_meta_caps;
+
+		$this->assertSame( array( false, false, false ), $reserved, 'The comment meta capabilities should not be reserved.' );
+		$this->assertSame( 'edit_comment', $caps->edit_comment );
+		$this->assertSame( 'delete_comment', $caps->delete_comment );
+		$this->assertSame( 'edit_comment', $this->get_registered_comment_type( 'comment' )->cap->edit_comment );
+	}
+
+	/**
 	 * Every meta capability map_meta_cap() handles, other than the comment ones, is reserved.
 	 *
 	 * @ticket 35214

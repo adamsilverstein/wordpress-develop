@@ -960,8 +960,8 @@ function _get_comment_type_capability_bases( $capability_type ): array {
 /**
  * Determines whether a capability name cannot be used as a comment type meta capability.
  *
- * Reserved names are the meta capabilities map_meta_cap() already handles, other than
- * the comment ones, and those registered by post types. map_meta_cap() resolves them
+ * Reserved names are the meta capabilities map_meta_cap() already handles and those
+ * registered by post types, other than the comment ones. map_meta_cap() resolves them
  * before it could reach a comment type, against a post, user, term, or other object
  * whose ID matches the comment's.
  *
@@ -975,6 +975,11 @@ function _get_comment_type_capability_bases( $capability_type ): array {
  */
 function _is_reserved_comment_type_meta_cap( string $capability ): bool {
 	global $post_type_meta_caps;
+
+	// Never reserved, even when a post type with a 'comment' base also maps them.
+	if ( in_array( $capability, array( 'edit_comment', 'delete_comment', 'moderate_comment' ), true ) ) {
+		return false;
+	}
 
 	if ( isset( $post_type_meta_caps[ $capability ] ) ) {
 		return true;
