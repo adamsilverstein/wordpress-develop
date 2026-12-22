@@ -189,7 +189,8 @@ class Walker_Comment extends Walker {
 		}
 
 		// A registered comment type's render callback, after an explicit `callback` argument.
-		$comment_type_object = get_comment_type_object( $comment->comment_type );
+		$comment_type        = empty( $comment->comment_type ) ? 'comment' : $comment->comment_type;
+		$comment_type_object = get_comment_type_object( $comment_type );
 
 		if ( $comment_type_object && is_callable( $comment_type_object->render_callback ) ) {
 			ob_start();
@@ -202,7 +203,7 @@ class Walker_Comment extends Walker {
 			add_filter( 'comment_text', array( $this, 'filter_comment_text' ), 40, 2 );
 		}
 
-		if ( _is_ping_comment_type( $comment->comment_type ) && $args['short_ping'] ) {
+		if ( _is_ping_comment_type( $comment_type ) && $args['short_ping'] ) {
 			ob_start();
 			$this->ping( $comment, $depth, $args );
 			$output .= ob_get_clean();
