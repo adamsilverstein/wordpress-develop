@@ -1069,7 +1069,10 @@ class WP_Comment_Query {
 			/** @var string[] $ping_types */
 			$ping_types = get_comment_types( array( 'is_ping' => true ), 'names' );
 
-			$this->ping_comment_types = array_values( $ping_types );
+			// Built-in ping types count as pings until they are registered.
+			$built_in_types = array_filter( array( 'pingback', 'trackback' ), '_is_ping_comment_type' );
+
+			$this->ping_comment_types = array_values( array_unique( array_merge( $built_in_types, $ping_types ) ) );
 		}
 
 		return $this->ping_comment_types;

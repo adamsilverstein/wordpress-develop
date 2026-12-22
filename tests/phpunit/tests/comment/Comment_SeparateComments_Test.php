@@ -137,4 +137,21 @@ class Comment_SeparateComments_Test extends WP_UnitTestCase {
 		$this->assertCount( 1, $separated['review'] );
 		$this->assertCount( 0, $separated['pings'] );
 	}
+
+	/**
+	 * Pingbacks and trackbacks are grouped into 'pings' before the built-in types are registered.
+	 *
+	 * @ticket 66733
+	 */
+	public function test_built_in_ping_types_are_grouped_into_pings_before_registration(): void {
+		$GLOBALS['wp_comment_types'] = array();
+
+		$pingback  = $this->create_comment( 'pingback' );
+		$trackback = $this->create_comment( 'trackback' );
+		$comments  = array( $this->create_comment( 'comment' ), $pingback, $trackback );
+
+		$separated = separate_comments( $comments );
+
+		$this->assertSame( array( $pingback, $trackback ), $separated['pings'] );
+	}
 }

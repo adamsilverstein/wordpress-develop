@@ -686,6 +686,28 @@ function comment_type_exists( $comment_type ): bool {
 }
 
 /**
+ * Determines whether comments of a type are pings.
+ *
+ * 'pingback' and 'trackback' count as pings until they are registered, since
+ * must-use plugins load before create_initial_comment_types() runs.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @param string $comment_type Comment type name.
+ * @return bool Whether comments of the type are pings.
+ */
+function _is_ping_comment_type( string $comment_type ): bool {
+	$comment_type_object = get_comment_type_object( $comment_type );
+
+	if ( $comment_type_object ) {
+		return $comment_type_object->is_ping;
+	}
+
+	return in_array( $comment_type, array( 'pingback', 'trackback' ), true );
+}
+
+/**
  * Builds an object with all comment type labels out of a comment type object.
  *
  * @since 7.3.0
@@ -1510,9 +1532,7 @@ function separate_comments( &$comments ) {
 
 		$comments_by_type[ $type ][] = &$comments[ $i ];
 
-		$comment_type_object = get_comment_type_object( $type );
-
-		if ( $comment_type_object && $comment_type_object->is_ping ) {
+		if ( _is_ping_comment_type( $type ) ) {
 			$comments_by_type['pings'][] = &$comments[ $i ];
 		}
 	}

@@ -509,6 +509,105 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Queries can run before the built-in types are registered, such as from a must-use plugin.
+	 *
+	 * @ticket 66733
+	 *
+	 * @dataProvider data_early_ping_types
+	 *
+	 * @covers WP_Comment_Query::query
+	 *
+	 * @param string[] $registered_ping_types Ping types registered before the built-in types.
+	 */
+	public function test_query_type_pings_includes_built_in_types_before_registration( array $registered_ping_types ): void {
+		$comments = $this->create_comments_before_type_registration( $registered_ping_types );
+
+		$q     = new WP_Comment_Query();
+		$found = $q->query(
+			array(
+				'type'   => 'pings',
+				'fields' => 'ids',
+			)
+		);
+
+		$expected = array( $comments['pingback'], $comments['trackback'] );
+		foreach ( $registered_ping_types as $ping_type ) {
+			$expected[] = $comments[ $ping_type ];
+		}
+
+		$this->assertSameSets( $expected, $found );
+	}
+
+	/**
+	 * Excluding 'pings' excludes the built-in ping types before they are registered.
+	 *
+	 * @ticket 66733
+	 *
+	 * @dataProvider data_early_ping_types
+	 *
+	 * @covers WP_Comment_Query::query
+	 *
+	 * @param string[] $registered_ping_types Ping types registered before the built-in types.
+	 */
+	public function test_query_type__not_in_pings_excludes_built_in_types_before_registration( array $registered_ping_types ): void {
+		$comments = $this->create_comments_before_type_registration( $registered_ping_types );
+
+		$q     = new WP_Comment_Query();
+		$found = $q->query(
+			array(
+				'type__not_in' => 'pings',
+				'fields'       => 'ids',
+			)
+		);
+
+		$expected = array_diff_key( $comments, array_flip( array_merge( array( 'pingback', 'trackback' ), $registered_ping_types ) ) );
+
+		$this->assertSameSets( array_values( $expected ), $found );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{ 0: string[] }>
+	 */
+	public static function data_early_ping_types(): array {
+		return array(
+			'no registered types'          => array( array() ),
+			'another ping type registered' => array( array( 'webmention' ) ),
+		);
+	}
+
+	/**
+	 * Creates a comment of each type, then empties the registry except for the given ping types.
+	 *
+	 * @param string[] $registered_ping_types Ping types to register.
+	 * @return array<string, int> Comment IDs keyed by comment type.
+	 */
+	private function create_comments_before_type_registration( array $registered_ping_types ): array {
+		$comments = array();
+
+		foreach ( array( 'comment', 'pingback', 'trackback', 'webmention' ) as $type ) {
+			$comment_id = self::factory()->comment->create(
+				array(
+					'comment_post_ID'  => self::$post_id,
+					'comment_approved' => '1',
+					'comment_type'     => $type,
+				)
+			);
+			$this->assertIsInt( $comment_id );
+			$comments[ $type ] = $comment_id;
+		}
+
+		$GLOBALS['wp_comment_types'] = array();
+
+		foreach ( $registered_ping_types as $ping_type ) {
+			$this->assertInstanceOf( WP_Comment_Type::class, register_comment_type( $ping_type, array( 'is_ping' => true ) ) );
+		}
+
+		return $comments;
+	}
+
+	/**
 	 * Re-registers the built-in ping types with `is_ping` filtered off.
 	 */
 	private function unregister_built_in_ping_types(): void {

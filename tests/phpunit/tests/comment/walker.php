@@ -366,6 +366,82 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Pingbacks and trackbacks use the compact ping markup before the built-in types are registered.
+	 *
+	 * @ticket 66733
+	 *
+	 * @dataProvider data_built_in_ping_types
+	 *
+	 * @param string $comment_type Built-in ping type.
+	 */
+	public function test_built_in_ping_type_renders_as_ping_before_registration( string $comment_type ): void {
+		$comment = self::factory()->comment->create_and_get(
+			array(
+				'comment_post_ID'  => $this->post_id,
+				'comment_type'     => $comment_type,
+				'comment_content'  => 'A ping body',
+				'comment_approved' => '1',
+			)
+		);
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+
+		$GLOBALS['wp_comment_types'] = array();
+
+		$output = $this->render_comments( array( $comment ), array( 'short_ping' => true ) );
+
+		$this->assertStringContainsString( 'Pingback:', $output );
+		$this->assertStringNotContainsString( 'A ping body', $output );
+	}
+
+	/**
+	 * A built-in ping type with `is_ping` filtered off renders its full markup.
+	 *
+	 * @ticket 66733
+	 *
+	 * @dataProvider data_built_in_ping_types
+	 *
+	 * @param string $comment_type Built-in ping type.
+	 */
+	public function test_built_in_type_with_is_ping_filtered_off_is_not_rendered_as_ping( string $comment_type ): void {
+		add_filter(
+			"register_{$comment_type}_comment_type_args",
+			static function ( array $args ): array {
+				$args['is_ping'] = false;
+
+				return $args;
+			}
+		);
+		create_initial_comment_types();
+
+		$comment = self::factory()->comment->create_and_get(
+			array(
+				'comment_post_ID'  => $this->post_id,
+				'comment_type'     => $comment_type,
+				'comment_content'  => 'A ping body',
+				'comment_approved' => '1',
+			)
+		);
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+
+		$output = $this->render_comments( array( $comment ), array( 'short_ping' => true ) );
+
+		$this->assertStringContainsString( 'A ping body', $output );
+		$this->assertStringNotContainsString( 'Pingback:', $output );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{ 0: string }>
+	 */
+	public static function data_built_in_ping_types(): array {
+		return array(
+			'pingback'  => array( 'pingback' ),
+			'trackback' => array( 'trackback' ),
+		);
+	}
+
+	/**
 	 * A ping type renders its full markup (not the compact ping) when short_ping is off.
 	 *
 	 * @ticket 66733
