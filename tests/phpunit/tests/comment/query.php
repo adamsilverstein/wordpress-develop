@@ -518,6 +518,7 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	 * @covers WP_Comment_Query::query
 	 *
 	 * @param string[] $registered_ping_types Ping types registered before the built-in types.
+	 * @phpstan-param list<non-falsy-string> $registered_ping_types
 	 */
 	public function test_query_type_pings_includes_built_in_types_before_registration( array $registered_ping_types ): void {
 		$comments = $this->create_comments_before_type_registration( $registered_ping_types );
@@ -548,6 +549,7 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	 * @covers WP_Comment_Query::query
 	 *
 	 * @param string[] $registered_ping_types Ping types registered before the built-in types.
+	 * @phpstan-param list<non-falsy-string> $registered_ping_types
 	 */
 	public function test_query_type__not_in_pings_excludes_built_in_types_before_registration( array $registered_ping_types ): void {
 		$comments = $this->create_comments_before_type_registration( $registered_ping_types );
@@ -568,7 +570,7 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	/**
 	 * Data provider.
 	 *
-	 * @return array<string, array{ 0: string[] }>
+	 * @return array<string, array{ 0: list<non-falsy-string> }>
 	 */
 	public static function data_early_ping_types(): array {
 		return array(
@@ -582,6 +584,8 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	 *
 	 * @param string[] $registered_ping_types Ping types to register.
 	 * @return array<string, int> Comment IDs keyed by comment type.
+	 *
+	 * @phpstan-param list<non-falsy-string> $registered_ping_types
 	 */
 	private function create_comments_before_type_registration( array $registered_ping_types ): array {
 		$comments = array();
