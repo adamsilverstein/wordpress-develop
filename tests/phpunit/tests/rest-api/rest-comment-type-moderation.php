@@ -149,14 +149,16 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Deleting a type with its own delete capabilities needs its delete primitive.
+	 *
 	 * @ticket 35214
 	 */
-	public function test_review_moderator_can_delete_review_comment(): void {
+	public function test_review_moderator_cannot_delete_review_comment(): void {
 		wp_set_current_user( self::$review_moderator_id );
 
 		$response = $this->dispatch_delete( $this->make_comment( 'review' ) );
 
-		$this->assertSame( 200, $response->get_status() );
+		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
 	}
 
 	/**
