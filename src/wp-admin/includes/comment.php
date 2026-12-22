@@ -49,6 +49,8 @@ function comment_exists( $comment_author, $comment_date, $timezone = 'blog' ) {
  * @since 7.1.0 The comment parent can be updated via `$_POST['comment_parent']`.
  * @since 7.1.5 Moving a comment to another post is checked against the user's capabilities,
  *              and the comment type can no longer be changed.
+ * @since 7.3.0 A status change is checked against the user's capability to moderate the comment,
+ *              and dropped if not allowed.
  *
  * @return int|WP_Error The value 1 if the comment was updated, 0 if not updated.
  *                      A WP_Error object on failure.
@@ -92,6 +94,46 @@ function edit_comment() {
 	 */
 	if ( $comment && isset( $_POST['comment_type'] ) && $_POST['comment_type'] !== $comment->comment_type ) {
 		return new WP_Error( 'comment_type_invalid', __( 'The comment type cannot be changed.' ) );
+	}
+
+	/*
+	 * Editing a comment does not imply moderating it. A status change is checked
+	 * like the matching moderation actions and dropped if not allowed, so the rest
+	 * of the edit is still saved.
+	 */
+	if ( $comment && isset( $_POST['comment_approved'] ) ) {
+		$new_status = is_scalar( $_POST['comment_approved'] ) ? (string) $_POST['comment_approved'] : '';
+		$new_status = array(
+			'approve' => '1',
+			'hold'    => '0',
+		)[ $new_status ] ?? $new_status;
+
+		if ( $new_status !== $comment->comment_approved ) {
+			$actions = array();
+
+			if ( 'trash' === $comment->comment_approved ) {
+				$actions[] = 'untrash';
+			} elseif ( 'spam' === $comment->comment_approved ) {
+				$actions[] = 'unspam';
+			}
+
+			if ( 'trash' === $new_status ) {
+				$actions[] = 'trash';
+			} elseif ( 'spam' === $new_status ) {
+				$actions[] = 'spam';
+			} elseif ( '0' === $new_status ) {
+				$actions[] = 'unapprove';
+			} else {
+				$actions[] = 'approve';
+			}
+
+			foreach ( $actions as $action ) {
+				if ( ! _wp_current_user_can_manage_comment( $comment, $action ) ) {
+					unset( $_POST['comment_approved'] );
+					break;
+				}
+			}
+		}
 	}
 
 	/*
@@ -316,6 +358,53 @@ function _wp_check_comment_target_post( WP_Comment $comment, int $post_id ) {
 	}
 
 	return true;
+}
+
+/**
+ * Checks whether the current user may moderate, trash or delete a comment from wp-admin.
+ *
+ * Default-model comment types keep the `edit_comment` check. For a type with its own
+ * capabilities, editing no longer implies the rest: moderation requires `moderate_comment`
+ * (or, while the type's edit model is post based, `edit_comment`), and trashing,
+ * restoring or deleting requires `delete_comment`.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @param WP_Comment $comment The comment being acted on.
+ * @param string     $action  One of 'approve', 'unapprove', 'spam', 'unspam', 'trash',
+ *                            'untrash' or 'delete'. Other actions use `edit_comment`.
+ * @return bool Whether the current user may perform the action.
+ */
+function _wp_current_user_can_manage_comment( WP_Comment $comment, string $action ): bool {
+	$comment_id   = (int) $comment->comment_ID;
+	$comment_type = get_comment_type_object( strtolower( $comment->comment_type ) );
+
+	// Same rule as map_meta_cap().
+	$edit_is_post_based = ! _comment_type_uses_own_capabilities( $comment_type, 'edit' );
+
+	if ( in_array( $action, array( 'trash', 'untrash', 'delete' ), true ) ) {
+		if ( $edit_is_post_based && ! _comment_type_uses_own_capabilities( $comment_type, 'delete' ) ) {
+			return current_user_can( 'edit_comment', $comment_id );
+		}
+
+		return current_user_can( 'delete_comment', $comment_id );
+	}
+
+	if ( in_array( $action, array( 'approve', 'unapprove', 'spam', 'unspam' ), true ) ) {
+		if ( $edit_is_post_based && current_user_can( 'edit_comment', $comment_id ) ) {
+			return true;
+		}
+
+		// Default-model types are not opened up to a bare `moderate_comments`.
+		if ( ! $comment_type || ( $edit_is_post_based && ! _comment_type_uses_own_capabilities( $comment_type, 'moderate' ) ) ) {
+			return false;
+		}
+
+		return current_user_can( 'moderate_comment', $comment_id );
+	}
+
+	return current_user_can( 'edit_comment', $comment_id );
 }
 
 /**

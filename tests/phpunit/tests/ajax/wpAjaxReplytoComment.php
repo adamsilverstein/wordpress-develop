@@ -369,4 +369,73 @@ class Tests_Ajax_wpAjaxReplytoComment extends WP_Ajax_UnitTestCase {
 		$this->assertSame( (string) $post_id, $comment->comment_post_ID );
 		$this->assertSame( '0', $comment->comment_parent, 'A parent on another post should be dropped.' );
 	}
+
+	/**
+	 * Approve and Reply needs the moderation capability of the parent comment's type.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_edit_primitive_cannot_approve_parent_of_independent_type(): void {
+		$parent_id = $this->reply_to_held_review_with_approve_parent( array( 'edit_reviews', 'edit_others_reviews' ) );
+
+		$this->assertSame( '0', get_comment( $parent_id )->comment_approved );
+	}
+
+	/**
+	 * A type moderator can still approve the parent comment when replying.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_type_moderator_can_approve_parent_of_independent_type(): void {
+		$parent_id = $this->reply_to_held_review_with_approve_parent( array( 'moderate_reviews' ) );
+
+		$this->assertSame( '1', get_comment( $parent_id )->comment_approved );
+	}
+
+	/**
+	 * Replies with Approve and Reply to a held review on a post the current user authored.
+	 *
+	 * @param string[] $caps Capabilities to grant the post author.
+	 * @return int The parent review ID.
+	 */
+	private function reply_to_held_review_with_approve_parent( array $caps ): int {
+		register_comment_type( 'review', array( 'capability_type' => 'review' ) );
+
+		$user = self::factory()->user->create_and_get( array( 'role' => 'author' ) );
+		foreach ( $caps as $cap ) {
+			$user->add_cap( $cap );
+		}
+		wp_set_current_user( $user->ID );
+
+		$post_id   = self::factory()->post->create( array( 'post_author' => $user->ID ) );
+		$parent_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_type'     => 'review',
+				'comment_approved' => '0',
+			)
+		);
+
+		$_POST = wp_slash(
+			array(
+				'_ajax_nonce-replyto-comment' => wp_create_nonce( 'replyto-comment' ),
+				'comment_ID'                  => (string) $parent_id,
+				'content'                     => 'Approve and reply',
+				'comment_post_ID'             => (string) $post_id,
+				'approve_parent'              => '1',
+			)
+		);
+
+		try {
+			$this->_handleAjax( 'replyto-comment' );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		} catch ( WPAjaxDieStopException $e ) {
+			unset( $e );
+		} finally {
+			unregister_comment_type( 'review' );
+		}
+
+		return $parent_id;
+	}
 }

@@ -76,8 +76,13 @@ if ( $doaction ) {
 
 	wp_defer_comment_counting( true );
 
+	$manage_action = is_string( $doaction ) ? $doaction : '';
+	$undo_ids      = array();
+
 	foreach ( $comment_ids as $comment_id ) { // Check the permissions on each.
-		if ( ! current_user_can( 'edit_comment', $comment_id ) ) {
+		$comment_object = get_comment( absint( $comment_id ) );
+
+		if ( ! $comment_object || ! _wp_current_user_can_manage_comment( $comment_object, $manage_action ) ) {
 			continue;
 		}
 
@@ -93,6 +98,7 @@ if ( $doaction ) {
 			case 'spam':
 				wp_spam_comment( $comment_id );
 				++$spammed;
+				$undo_ids[] = absint( $comment_id );
 				break;
 			case 'unspam':
 				wp_unspam_comment( $comment_id );
@@ -101,6 +107,7 @@ if ( $doaction ) {
 			case 'trash':
 				wp_trash_comment( $comment_id );
 				++$trashed;
+				$undo_ids[] = absint( $comment_id );
 				break;
 			case 'untrash':
 				wp_untrash_comment( $comment_id );
@@ -144,7 +151,7 @@ if ( $doaction ) {
 		$redirect_to = add_query_arg( 'deleted', $deleted, $redirect_to );
 	}
 	if ( $trashed || $spammed ) {
-		$redirect_to = add_query_arg( 'ids', implode( ',', $comment_ids ), $redirect_to );
+		$redirect_to = add_query_arg( 'ids', implode( ',', $undo_ids ), $redirect_to );
 	}
 
 	wp_safe_redirect( $redirect_to );

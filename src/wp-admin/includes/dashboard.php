@@ -822,6 +822,13 @@ function _wp_dashboard_recent_comments_row( &$comment, $show_date = true ) {
 			__( 'View' )
 		);
 
+		// Drop the moderation and delete links the comment type's capabilities do not allow.
+		foreach ( array( 'approve', 'unapprove', 'spam', 'unspam', 'trash', 'untrash', 'delete' ) as $manage_action ) {
+			if ( isset( $actions[ $manage_action ] ) && ! _wp_current_user_can_manage_comment( $comment, $manage_action ) ) {
+				$actions[ $manage_action ] = '';
+			}
+		}
+
 		/** This filter is documented in wp-admin/includes/class-wp-comments-list-table.php */
 		$actions = apply_filters( 'comment_row_actions', array_filter( $actions ), $comment );
 

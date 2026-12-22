@@ -421,4 +421,137 @@ class Admin_Includes_Comment_EditComment_Test extends WP_UnitTestCase {
 			'a trashed parent' => array( 'trash' ),
 		);
 	}
+
+	/**
+	 * Creates a held review by a subscriber holding the given capabilities, and logs them in.
+	 *
+	 * @param string[] $caps Capabilities to grant.
+	 * @return int The review ID.
+	 */
+	private function make_own_held_review( array $caps ): int {
+		register_comment_type( 'review', array( 'capability_type' => 'review' ) );
+
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		foreach ( $caps as $cap ) {
+			$user->add_cap( $cap );
+		}
+		wp_set_current_user( $user->ID );
+
+		return self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_type'     => 'review',
+				'comment_approved' => '0',
+				'comment_content'  => 'Original',
+				'user_id'          => $user->ID,
+			)
+		);
+	}
+
+	/**
+	 * Calls edit_comment() with new content and extra fields.
+	 *
+	 * @param int                  $comment_id Comment ID.
+	 * @param array<string, mixed> $fields     Extra fields to post.
+	 * @return int|WP_Error The edit_comment() return value.
+	 */
+	private function edit_comment_with( int $comment_id, array $fields ) {
+		$_POST = array_merge(
+			array(
+				'comment_ID' => $comment_id,
+				'content'    => 'Edited',
+			),
+			$fields
+		);
+
+		try {
+			return edit_comment();
+		} finally {
+			unregister_comment_type( 'review' );
+		}
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public function data_status_fields(): array {
+		return array(
+			'comment_status approve'   => array( 'comment_status', '1' ),
+			'comment_status spam'      => array( 'comment_status', 'spam' ),
+			'comment_status trash'     => array( 'comment_status', 'trash' ),
+			'comment_approved approve' => array( 'comment_approved', '1' ),
+			'comment_approved word'    => array( 'comment_approved', 'approve' ),
+		);
+	}
+
+	/**
+	 * A user who can edit but not moderate a comment type keeps the edit but not the status change.
+	 *
+	 * @ticket 35214
+	 *
+	 * @dataProvider data_status_fields
+	 *
+	 * @param string $field  Posted field name.
+	 * @param string $status Posted status.
+	 */
+	public function test_edit_primitive_cannot_change_status_of_own_review( string $field, string $status ): void {
+		$comment_id = $this->make_own_held_review( array( 'edit_reviews' ) );
+
+		$result = $this->edit_comment_with( $comment_id, array( $field => $status ) );
+
+		$this->assertSame( 1, $result );
+
+		$comment = get_comment( $comment_id );
+		$this->assertSame( 'Edited', $comment->comment_content, 'The edit should be saved.' );
+		$this->assertSame( '0', $comment->comment_approved, 'The status should not change.' );
+	}
+
+	/**
+	 * Posting the current status needs no moderation capability.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_edit_primitive_can_save_own_review_with_unchanged_status(): void {
+		$comment_id = $this->make_own_held_review( array( 'edit_reviews' ) );
+
+		$result = $this->edit_comment_with( $comment_id, array( 'comment_status' => '0' ) );
+
+		$this->assertSame( 1, $result );
+		$this->assertSame( 'Edited', get_comment( $comment_id )->comment_content );
+	}
+
+	/**
+	 * A type moderator can change the status while editing.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_type_moderator_can_change_status_of_review(): void {
+		$comment_id = $this->make_own_held_review( array( 'edit_reviews', 'moderate_reviews' ) );
+
+		$result = $this->edit_comment_with( $comment_id, array( 'comment_status' => '1' ) );
+
+		$this->assertSame( 1, $result );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * Default comments keep the edit_comment check for status changes.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_post_editor_can_change_status_of_default_comment(): void {
+		$comment_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$post_id,
+				'comment_approved' => '0',
+			)
+		);
+
+		$result = $this->edit_comment_with( $comment_id, array( 'comment_status' => '1' ) );
+
+		$this->assertSame( 1, $result );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
 }
