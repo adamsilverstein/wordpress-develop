@@ -352,9 +352,21 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	 * @ticket 35214
 	 */
 	public function test_global_moderator_can_update_legacy_empty_type_comment(): void {
+		global $wpdb;
+
+		$comment_id = $this->make_comment( 'comment' );
+
+		// wp_insert_comment() stores an empty type as 'comment', so write it directly.
+		$wpdb->update( $wpdb->comments, array( 'comment_type' => '' ), array( 'comment_ID' => $comment_id ) );
+		clean_comment_cache( $comment_id );
+
+		$comment = get_comment( $comment_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+		$this->assertSame( '', $comment->comment_type, 'The stored type should be empty.' );
+
 		wp_set_current_user( self::$global_moderator_id );
 
-		$response = $this->dispatch_update( $this->make_comment( '' ) );
+		$response = $this->dispatch_update( $comment_id );
 
 		$this->assertSame( 200, $response->get_status() );
 	}
@@ -534,7 +546,16 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$this->assertIsArray( $data );
 		$ids = wp_list_pluck( $data, 'id' );
 		$this->assertContains( $default_orphan, $ids, 'The default-type orphan should be listed for an administrator.' );
-		$this->assertNotContains( $review_orphan, $ids, 'The independent-type orphan should be filtered out for an administrator.' );
+
+		// The type defaults to 'comment', so request the independent type to reach the per-comment check.
+		$request->set_param( 'type', 'review' );
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 1, (int) $response->get_headers()['X-WP-Total'], 'The query should match the independent-type orphan.' );
+		$data = $response->get_data();
+		$this->assertIsArray( $data );
+		$this->assertNotContains( $review_orphan, wp_list_pluck( $data, 'id' ), 'The independent-type orphan should be filtered out for an administrator.' );
 
 		wp_set_current_user( self::$review_moderator_id );
 
