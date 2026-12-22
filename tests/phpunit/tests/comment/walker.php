@@ -372,16 +372,19 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 	 * @ticket 35214
 	 */
 	public function test_legacy_empty_type_renders_default_markup(): void {
-		$comment_id = self::factory()->comment->create(
+		$comment = self::factory()->comment->create_and_get(
 			array(
 				'comment_post_ID'  => $this->post_id,
-				'comment_type'     => '',
 				'comment_content'  => 'Legacy comment',
 				'comment_approved' => '1',
 			)
 		);
+		$this->assertInstanceOf( WP_Comment::class, $comment );
 
-		$output = $this->render_comments( array( get_comment( $comment_id ) ) );
+		// wp_insert_comment() would store an empty type as 'comment'.
+		$comment->comment_type = '';
+
+		$output = $this->render_comments( array( $comment ) );
 
 		$this->assertStringContainsString( 'Legacy comment', $output );
 		$this->assertStringContainsString( '</li><!-- #comment-## -->', $output );
