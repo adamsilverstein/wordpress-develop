@@ -277,7 +277,9 @@ class WP_Comment_Query {
 	 *     @type string|string[] $type                      Include comments of a given type, or array of types.
 	 *                                                      Accepts 'comment', 'pings' (every comment type registered
 	 *                                                      with `is_ping`, including 'pingback' and 'trackback'),
-	 *                                                      or any custom type string. Default empty.
+	 *                                                      or any custom type string. A ping type excluded by
+	 *                                                      default is included by 'pings', except 'note' and
+	 *                                                      'reaction'. Default empty.
 	 *     @type string[]        $type__in                  Include comments from a given array of comment types.
 	 *                                                      Default empty.
 	 *     @type string[]        $type__not_in              Exclude comments from a given array of comment types.
@@ -831,8 +833,11 @@ class WP_Comment_Query {
 						break;
 
 					case 'pings':
-						$requested_types[] = 'pingback';
-						$requested_types[] = 'trackback';
+						// Notes and reactions are editorial, so they are only returned when requested by name.
+						$requested_types = array_merge(
+							$requested_types,
+							array_diff( $this->get_ping_comment_types(), array( 'note', 'reaction' ) )
+						);
 						break;
 
 					default:

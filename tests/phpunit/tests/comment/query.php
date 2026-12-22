@@ -6163,6 +6163,89 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A 'pings' request returns registered ping types that are excluded by default.
+	 *
+	 * @ticket 66733
+	 * @covers WP_Comment_Query::get_comment_ids
+	 */
+	public function test_query_type_pings_includes_internal_ping_types(): void {
+		register_comment_type(
+			'webmention',
+			array(
+				'internal' => true,
+				'is_ping'  => true,
+			)
+		);
+
+		$webmention = self::factory()->comment->create( array( 'comment_type' => 'webmention' ) );
+		$query      = new WP_Comment_Query();
+
+		$this->assertNotContains( $webmention, $query->query( array( 'fields' => 'ids' ) ), 'A default query should exclude the internal type.' );
+		$this->assertContains(
+			$webmention,
+			$query->query(
+				array(
+					'type'   => 'pings',
+					'fields' => 'ids',
+				)
+			),
+			'Requesting the pings alias should return the internal ping type.'
+		);
+		$this->assertNotContains(
+			$webmention,
+			$query->query(
+				array(
+					'type'         => 'pings',
+					'type__not_in' => 'webmention',
+					'fields'       => 'ids',
+				)
+			),
+			'An explicit type__not_in should still apply.'
+		);
+	}
+
+	/**
+	 * Notes and reactions stay out of a 'pings' query, even when flagged as pings.
+	 *
+	 * @ticket 66733
+	 * @covers WP_Comment_Query::get_comment_ids
+	 *
+	 * @dataProvider data_editorial_comment_types
+	 *
+	 * @param string $type Comment type to flag as a ping.
+	 */
+	public function test_query_type_pings_excludes_editorial_types_flagged_as_pings( string $type ): void {
+		$comment_type_object = get_comment_type_object( $type );
+		$this->assertInstanceOf( WP_Comment_Type::class, $comment_type_object );
+		$comment_type_object->is_ping = true;
+
+		$comment_id = self::factory()->comment->create( array( 'comment_type' => $type ) );
+		$query      = new WP_Comment_Query();
+
+		$this->assertNotContains(
+			$comment_id,
+			$query->query(
+				array(
+					'type'   => 'pings',
+					'fields' => 'ids',
+				)
+			)
+		);
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function data_editorial_comment_types(): array {
+		return array(
+			'note'     => array( 'note' ),
+			'reaction' => array( 'reaction' ),
+		);
+	}
+
+	/**
 	 * Whatever a callback returns, the excluded set comes out as unique, non-empty
 	 * strings that are literal comment types.
 	 *
