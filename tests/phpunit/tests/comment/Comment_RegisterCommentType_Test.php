@@ -1180,9 +1180,12 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 	/**
 	 * Primitive capabilities may be shared with a post type or with core, by design.
 	 *
-	 * A plural name shared with a post type grants both to the same roles.
+	 * A plural name shared with a post type grants both to the same roles. The singular
+	 * names are reported, as a post type without `map_meta_cap` checks them as primitives.
 	 *
 	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_comment_type
 	 *
 	 * @covers ::get_comment_type_capabilities
 	 */
@@ -1206,7 +1209,7 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 
 		unregister_post_type( 'sec_widget' );
 
-		$this->assertSame( 'edit_sec_widget', $caps->edit_comment, 'Meta capabilities a post type does not map stay available.' );
+		$this->assertSame( 'edit_sec_widget', $caps->edit_comment, 'A meta capability name a post type does not map should be kept.' );
 		$this->assertSame( 'edit_sec_widgets', $caps->edit_comments, 'A primitive shared with a post type should be kept.' );
 		$this->assertSame( 'edit_others_posts', $caps->moderate_comments, 'A core primitive should be kept.' );
 	}

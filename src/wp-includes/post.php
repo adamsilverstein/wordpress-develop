@@ -2131,7 +2131,12 @@ function get_post_type_capabilities( $args ) {
 	// A comment type meta capability named after a primitive would capture every bare check of it.
 	global $comment_type_meta_caps;
 
-	foreach ( array_diff_key( $capabilities, array_flip( array( 'read_post', 'delete_post', 'edit_post' ) ) ) as $primitive ) {
+	// Without `map_meta_cap`, the singular capabilities are checked as primitives too.
+	$primitives = $args->map_meta_cap
+		? array_diff_key( $capabilities, array_flip( array( 'read_post', 'delete_post', 'edit_post' ) ) )
+		: $capabilities;
+
+	foreach ( $primitives as $primitive ) {
 		if ( is_string( $primitive ) && isset( $comment_type_meta_caps[ $primitive ] ) ) {
 			_doing_it_wrong(
 				'register_comment_type',

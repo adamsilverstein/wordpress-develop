@@ -162,8 +162,8 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * The type's `edit_others_reviews` primitive also grants moderation through the
-	 * `edit_comment` fallback in `check_edit_permission()`.
+	 * The type's `edit_others_reviews` primitive grants editing through the
+	 * `edit_comment` fallback in `check_edit_permission()`, but not status changes.
 	 *
 	 * @ticket 35214
 	 */
@@ -354,9 +354,21 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	 * @ticket 35214
 	 */
 	public function test_global_moderator_can_update_legacy_empty_type_comment(): void {
+		global $wpdb;
+
+		$comment_id = $this->make_comment( 'comment' );
+
+		// wp_insert_comment() stores an empty type as 'comment', so write it directly.
+		$wpdb->update( $wpdb->comments, array( 'comment_type' => '' ), array( 'comment_ID' => $comment_id ) );
+		clean_comment_cache( $comment_id );
+
+		$comment = get_comment( $comment_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+		$this->assertSame( '', $comment->comment_type, 'The stored type should be empty.' );
+
 		wp_set_current_user( self::$global_moderator_id );
 
-		$response = $this->dispatch_update( $this->make_comment( '' ) );
+		$response = $this->dispatch_update( $comment_id );
 
 		$this->assertSame( 200, $response->get_status() );
 	}
@@ -399,6 +411,56 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$this->assertSame( 200, $response->get_status() );
 	}
 
+	/**
+	 * A user who can edit a typed comment can read it in the edit context, which
+	 * is what the update response already returns.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_review_editor_can_read_review_comment_in_edit_context(): void {
+		wp_set_current_user( self::$review_editor_id );
+
+		$response = $this->dispatch_get( $this->make_comment( 'review' ), 'edit' );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * On the default model, editing a comment through its post does not grant the
+	 * edit context.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_post_author_cannot_read_default_comment_in_edit_context(): void {
+		$author_id  = self::factory()->user->create( array( 'role' => 'author' ) );
+		$post_id    = self::factory()->post->create( array( 'post_author' => $author_id ) );
+		$comment_id = $this->make_comment( 'comment', $post_id );
+
+		wp_set_current_user( $author_id );
+
+		$this->assertTrue( current_user_can( 'edit_comment', $comment_id ), 'The post author should be able to edit the comment.' );
+		$this->assertErrorResponse( 'rest_forbidden_context', $this->dispatch_get( $comment_id, 'edit' ), 403 );
+	}
+
+	/**
+	 * A type that only overrides moderation still derives editing from the post,
+	 * so the edit context needs its moderation primitive.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_post_author_cannot_read_comment_of_type_overriding_only_moderation_in_edit_context(): void {
+		register_comment_type( 'flag', array( 'capabilities' => array( 'moderate_comments' => 'moderate_flags' ) ) );
+
+		$author_id  = self::factory()->user->create( array( 'role' => 'author' ) );
+		$post_id    = self::factory()->post->create( array( 'post_author' => $author_id ) );
+		$comment_id = $this->make_comment( 'flag', $post_id );
+
+		wp_set_current_user( $author_id );
+
+		$this->assertTrue( current_user_can( 'edit_comment', $comment_id ), 'The post author should be able to edit the comment.' );
+		$this->assertErrorResponse( 'rest_forbidden_context', $this->dispatch_get( $comment_id, 'edit' ), 403 );
+	}
+
 	/*
 	 * Orphaned comments (comment_post_ID = 0) through check_read_permission().
 	 */
@@ -431,18 +493,13 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * Reading an orphaned independent-type comment requires the type's own
-	 * capabilities on both checks: its moderation primitive for the orphan gate
-	 * and its edit primitives for the final edit_comment check.
+	 * The type's moderation primitive is enough to read an orphaned comment of an
+	 * independent type; its edit primitives are not needed.
 	 *
 	 * @ticket 35214
 	 */
-	public function test_review_moderator_with_edit_cap_can_read_orphaned_review_comment(): void {
-		$full_review_moderator = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
-		$full_review_moderator->add_cap( 'moderate_reviews' );
-		$full_review_moderator->add_cap( 'edit_others_reviews' );
-
-		wp_set_current_user( $full_review_moderator->ID );
+	public function test_review_moderator_can_read_orphaned_review_comment(): void {
+		wp_set_current_user( self::$review_moderator_id );
 
 		$response = $this->dispatch_get( $this->make_comment( 'review', 0 ) );
 
@@ -486,7 +543,16 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$this->assertIsArray( $data );
 		$ids = wp_list_pluck( $data, 'id' );
 		$this->assertContains( $default_orphan, $ids, 'The default-type orphan should be listed for an administrator.' );
-		$this->assertNotContains( $review_orphan, $ids, 'The independent-type orphan should be filtered out for an administrator.' );
+
+		// The type defaults to 'comment', so request the independent type to reach the per-comment check.
+		$request->set_param( 'type', 'review' );
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 1, (int) $response->get_headers()['X-WP-Total'], 'The query should match the independent-type orphan.' );
+		$data = $response->get_data();
+		$this->assertIsArray( $data );
+		$this->assertNotContains( $review_orphan, wp_list_pluck( $data, 'id' ), 'The independent-type orphan should be filtered out for an administrator.' );
 
 		wp_set_current_user( self::$review_moderator_id );
 
@@ -536,7 +602,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	 *
 	 * @return array<string, array{0: string}>
 	 */
-	public function data_editorial_comment_types(): array {
+	public static function data_editorial_comment_types(): array {
 		return array(
 			'note'     => array( 'note' ),
 			'reaction' => array( 'reaction' ),
@@ -764,7 +830,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	 *
 	 * @return array<string, array{0: string}>
 	 */
-	public function data_restore_statuses(): array {
+	public static function data_restore_statuses(): array {
 		return array(
 			'unspam'  => array( 'unspam' ),
 			'untrash' => array( 'untrash' ),
@@ -838,6 +904,31 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$this->assertSame( 200, $reviews->get_status() );
 		$this->assertNotContains( $review_id, wp_list_pluck( $reviews->get_data(), 'id' ), 'The review must not be returned in edit context.' );
 		$this->assertContains( $comment_id, wp_list_pluck( $comments->get_data(), 'id' ), 'Default comments must still be returned.' );
+	}
+
+	/**
+	 * The collection lists the typed comments that the single-item route returns
+	 * in the edit context.
+	 *
+	 * @ticket 35214
+	 */
+	public function test_edit_context_collection_includes_review_comments_for_review_editor(): void {
+		$user = self::factory()->user->create_and_get( array( 'role' => 'administrator' ) );
+		$user->add_cap( 'edit_others_reviews' );
+		$review_id = $this->make_comment( 'review' );
+
+		wp_set_current_user( $user->ID );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/comments' );
+		$request->set_param( 'context', 'edit' );
+		$request->set_param( 'post', self::$post_id );
+		$request->set_param( 'type', 'review' );
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$data = $response->get_data();
+		$this->assertIsArray( $data );
+		$this->assertContains( $review_id, wp_list_pluck( $data, 'id' ) );
 	}
 
 	/**
@@ -1046,7 +1137,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	 *
 	 * @return array<string, array{string}>
 	 */
-	public function data_editorial_parent_types(): array {
+	public static function data_editorial_parent_types(): array {
 		return array(
 			'note'     => array( 'note' ),
 			'reaction' => array( 'reaction' ),
@@ -1079,7 +1170,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	 *
 	 * @return array<string, array{string}>
 	 */
-	public function data_hidden_parent_statuses(): array {
+	public static function data_hidden_parent_statuses(): array {
 		return array(
 			'trash' => array( 'trash' ),
 			'spam'  => array( 'spam' ),

@@ -263,7 +263,8 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Retrieves a list of comment items.
 	 *
 	 * @since 4.7.0
-	 * @since 7.3.0 In the edit context, comments of a type with its own capabilities require `moderate_comment`.
+	 * @since 7.3.0 In the edit context, comments of a type with its own capabilities require
+	 *              `moderate_comment`, or `edit_comment` if the type has its own edit capabilities.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return WP_REST_Response|WP_Error Response object on success, or error object on failure.
@@ -395,7 +396,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 				if (
 					$is_edit_context && (
 						! $comment instanceof WP_Comment ||
-						( $this->has_comment_type_capabilities( $comment ) && ! current_user_can( 'moderate_comment', $comment->comment_ID ) )
+						( $this->has_comment_type_capabilities( $comment ) && ! $this->check_edit_context_permission( $comment ) )
 					)
 				) {
 					continue;
@@ -495,7 +496,8 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 	 * Checks if a given request has access to read the comment.
 	 *
 	 * @since 4.7.0
-	 * @since 7.3.0 The edit context is gated by the `moderate_comment` meta capability.
+	 * @since 7.3.0 The edit context is gated by the `moderate_comment` meta capability, or by
+	 *              `edit_comment` for a type with its own edit capabilities.
 	 *
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return true|WP_Error True if the request has read access for the item, error object otherwise.
@@ -507,10 +509,10 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		if ( ! empty( $request['context'] ) && 'edit' === $request['context'] ) {
-			// Notes and reactions are readable by anyone who can edit their post, other types by their moderators.
+			// Notes and reactions are readable by anyone who can edit their post, other types by their moderators or editors.
 			$can_edit_context = in_array( $comment->comment_type, array( 'note', 'reaction' ), true )
 				? $this->check_note_post_permission( $comment )
-				: current_user_can( 'moderate_comment', $comment->comment_ID );
+				: $this->check_edit_context_permission( $comment );
 
 			if ( ! $can_edit_context ) {
 				return new WP_Error(
@@ -2818,6 +2820,25 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		return 'view';
+	}
+
+	/**
+	 * Checks if a comment other than a note or reaction can be read in the edit context.
+	 *
+	 * Editing a comment of the default model through its post is not enough. A type
+	 * with its own edit capabilities grants the edit context to whoever can edit it.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment $comment Comment object.
+	 * @return bool Whether the comment can be read in the edit context.
+	 */
+	private function check_edit_context_permission( WP_Comment $comment ): bool {
+		if ( $this->has_comment_type_capabilities( $comment, array( 'edit' ) ) ) {
+			return $this->check_edit_permission( $comment );
+		}
+
+		return current_user_can( 'moderate_comment', $comment->comment_ID );
 	}
 
 	/**
