@@ -358,16 +358,18 @@ function create_initial_comment_types(): void {
 			),
 		),
 		'pingback'  => array(
-			'label'  => __( 'Pingbacks' ),
-			'labels' => array(
+			'label'   => __( 'Pingbacks' ),
+			'labels'  => array(
 				'singular_name' => __( 'Pingback' ),
 			),
+			'is_ping' => true,
 		),
 		'trackback' => array(
-			'label'  => __( 'Trackbacks' ),
-			'labels' => array(
+			'label'   => __( 'Trackbacks' ),
+			'labels'  => array(
 				'singular_name' => __( 'Trackback' ),
 			),
+			'is_ping' => true,
 		),
 		'note'      => array(
 			'label'    => _x( 'Notes', 'comment type general name' ),
@@ -441,6 +443,12 @@ function create_initial_comment_types(): void {
  *     @type bool       $internal        Whether the comment type is for internal use only.
  *                                       Internal types are added to the
  *                                       {@see 'default_excluded_comment_types'} list.
+ *                                       Default false.
+ *     @type bool       $is_ping         Whether the comment type is a ping (a notification from
+ *                                       another site). Ping types are grouped under 'pings' by
+ *                                       separate_comments() and comment queries, and use compact
+ *                                       ping markup with 'short_ping'. Validation, moderation, and
+ *                                       notifications still key on 'pingback' and 'trackback'.
  *                                       Default false.
  *     @type callable   $render_callback Callback used to render a comment of this type in
  *                                       wp_list_comments(). Receives the same arguments as, and is
@@ -675,6 +683,28 @@ function _wp_exclude_internal_comment_types( $excluded_types ): array {
  */
 function comment_type_exists( $comment_type ): bool {
 	return is_string( $comment_type ) && get_comment_type_object( $comment_type ) instanceof WP_Comment_Type;
+}
+
+/**
+ * Determines whether comments of a type are pings.
+ *
+ * 'pingback' and 'trackback' count as pings until they are registered, since
+ * must-use plugins load before create_initial_comment_types() runs.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @param string $comment_type Comment type name.
+ * @return bool Whether comments of the type are pings.
+ */
+function _is_ping_comment_type( string $comment_type ): bool {
+	$comment_type_object = get_comment_type_object( $comment_type );
+
+	if ( $comment_type_object ) {
+		return $comment_type_object->is_ping;
+	}
+
+	return in_array( $comment_type, array( 'pingback', 'trackback' ), true );
 }
 
 /**
@@ -1487,6 +1517,7 @@ function wp_check_comment_flood( $is_flood, $ip, $email, $date, $avoid_die = fal
  * Separates an array of comments into an array keyed by comment_type.
  *
  * @since 2.7.0
+ * @since 7.3.0 The 'pings' group includes every comment type registered with `is_ping`.
  *
  * @param WP_Comment[] $comments Array of comments.
  * @return array<string, WP_Comment[]> Array of comments keyed by comment type.
@@ -1510,7 +1541,7 @@ function separate_comments( &$comments ) {
 
 		$comments_by_type[ $type ][] = &$comments[ $i ];
 
-		if ( 'trackback' === $type || 'pingback' === $type ) {
+		if ( _is_ping_comment_type( $type ) ) {
 			$comments_by_type['pings'][] = &$comments[ $i ];
 		}
 	}
@@ -1588,7 +1619,8 @@ function get_comment_pages_count( $comments = null, $per_page = null, $threaded 
  *
  *     @type string     $type      Limit paginated comments to those matching a given type.
  *                                 Accepts 'comment', 'trackback', 'pingback', 'pings'
- *                                 (trackbacks and pingbacks), or 'all'. Default 'all'.
+ *                                 (the comments of every registered comment type with
+ *                                 `is_ping`), or 'all'. Default 'all'.
  *     @type int        $per_page  Per-page count to use when calculating pagination.
  *                                 Defaults to the value of the 'comments_per_page' option.
  *     @type int|string $max_depth If greater than 1, comment page will be determined
@@ -1688,7 +1720,8 @@ function get_page_of_comment( $comment_id, $args = array() ) {
 		 *
 		 *     @type string $type               Limit paginated comments to those matching a given type.
 		 *                                      Accepts 'comment', 'trackback', 'pingback', 'pings'
-		 *                                      (trackbacks and pingbacks), or 'all'. Default 'all'.
+		 *                                      (the comments of every registered comment type with
+		 *                                      `is_ping`), or 'all'. Default 'all'.
 		 *     @type int    $post_id            ID of the post.
 		 *     @type string $fields             Comment fields to return.
 		 *     @type true   $count              Required. Whether to return a comment count. Must be
