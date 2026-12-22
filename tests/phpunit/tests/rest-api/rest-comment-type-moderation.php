@@ -352,6 +352,8 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	 * A comment stored with the legacy empty string type behaves like a default comment.
 	 *
 	 * @ticket 35214
+	 *
+	 * @global wpdb $wpdb WordPress database abstraction object.
 	 */
 	public function test_global_moderator_can_update_legacy_empty_type_comment(): void {
 		global $wpdb;
