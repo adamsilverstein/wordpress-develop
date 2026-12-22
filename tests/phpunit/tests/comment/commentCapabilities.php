@@ -717,6 +717,65 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The singular capabilities of a post type without `map_meta_cap` are checked
+	 * as primitives, so a comment type cannot claim them in either order.
+	 *
+	 * @ticket 35214
+	 *
+	 * @expectedIncorrectUsage register_comment_type
+	 *
+	 * @dataProvider data_registration_orders
+	 *
+	 * @param bool $post_type_first Whether the post type is registered first.
+	 */
+	public function test_comment_type_cannot_claim_singular_caps_of_unmapped_post_type( bool $post_type_first ): void {
+		global $comment_type_meta_caps;
+
+		$post_type_args = array( 'capability_type' => 'book' );
+
+		if ( $post_type_first ) {
+			register_post_type( 'book', $post_type_args );
+		}
+
+		register_comment_type(
+			'book_note',
+			array(
+				'capability_type' => 'book',
+				'capabilities'    => array( 'moderate_comment' => 'read_book' ),
+			)
+		);
+
+		if ( ! $post_type_first ) {
+			register_post_type( 'book', $post_type_args );
+		}
+
+		$this->assertArrayNotHasKey( 'edit_book', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'read_book', (array) $comment_type_meta_caps );
+		$this->assertArrayNotHasKey( 'delete_book', (array) $comment_type_meta_caps );
+
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$user->add_cap( 'edit_book' );
+		$this->assertTrue( user_can( $user, 'edit_book' ), 'The bare check should use the granted capability.' );
+
+		// The post ID matches a comment the post author can edit.
+		$comment_id = $this->make_comment();
+		$this->assertTrue( user_can( self::$admin_id, 'edit_comment', $comment_id ) );
+		$this->assertFalse( user_can( self::$admin_id, 'edit_book', $comment_id ), 'The check should not resolve against a comment.' );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{bool}>
+	 */
+	public function data_registration_orders(): array {
+		return array(
+			'post type first'    => array( true ),
+			'comment type first' => array( false ),
+		);
+	}
+
+	/**
 	 * The shared helper applies map_meta_cap()'s rule: an action is the type's own
 	 * when its meta capability or either plural primitive is renamed, and
 	 * moderation when `moderate_comments` is renamed.
