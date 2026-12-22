@@ -69,6 +69,14 @@ class WP_Comment_Query {
 	protected $filtered_where_clause;
 
 	/**
+	 * Comment types excluded from the results by default, or null until resolved.
+	 *
+	 * @since 7.3.0
+	 * @var string[]|null
+	 */
+	protected ?array $default_excluded_comment_types = null;
+
+	/**
 	 * Date query container
 	 *
 	 * This is false until a query with a `date_query` argument runs.
@@ -82,7 +90,8 @@ class WP_Comment_Query {
 	 * Query vars set by the user.
 	 *
 	 * @since 3.1.0
-	 * @var array
+	 * @var array<string, mixed>
+	 * @phpstan-var array<array-key, mixed>
 	 */
 	public $query_vars;
 
@@ -90,7 +99,7 @@ class WP_Comment_Query {
 	 * Default values for query vars.
 	 *
 	 * @since 4.2.0
-	 * @var array
+	 * @var array<string, mixed>
 	 */
 	public $query_var_defaults;
 
@@ -472,6 +481,12 @@ class WP_Comment_Query {
 			return $comment_data;
 		}
 
+		/*
+		 * The excluded set changes the results without bumping 'last_changed', so it is
+		 * part of the key. get_comment_ids() reuses it.
+		 */
+		$this->default_excluded_comment_types = wp_get_default_excluded_comment_types();
+
 		$key          = md5( serialize( $this->get_cache_key_args() ) );
 		$last_changed = wp_cache_get_last_changed( 'comment' );
 
@@ -562,6 +577,7 @@ class WP_Comment_Query {
 	 * @since 4.4.0
 	 * @since 6.9.0 Excludes the 'note' comment type, unless 'all' or the 'note' types are requested.
 	 * @since 7.2.0 Excludes the 'reaction' comment type, unless 'all' or the 'reaction' types are requested.
+	 * @since 7.3.0 The default-excluded comment types are filterable via {@see 'default_excluded_comment_types'}.
 	 *
 	 * @global wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -793,11 +809,41 @@ class WP_Comment_Query {
 			'NOT IN' => (array) $this->query_vars['type__not_in'],
 		);
 
-		// Exclude the 'note' and 'reaction' comment types, unless 'all' types or that type explicitly are requested.
+		// Resolved in get_comments() when the cache key is built; resolve here for direct calls.
+		if ( null === $this->default_excluded_comment_types ) {
+			$this->default_excluded_comment_types = wp_get_default_excluded_comment_types();
+		}
+
+		$excluded_types = $this->default_excluded_comment_types;
+
+		/*
+		 * Unless 'all' is requested, exclude each default-excluded type the query does not
+		 * request. Aliases are expanded so a type requested via 'pings' stays included.
+		 */
 		if ( ! in_array( 'all', $raw_types['IN'], true ) ) {
-			foreach ( array( 'note', 'reaction' ) as $excluded_type ) {
+			$requested_types = array();
+			foreach ( $raw_types['IN'] as $requested_type ) {
+				switch ( $requested_type ) {
+					case 'comment':
+					case 'comments':
+						$requested_types[] = '';
+						$requested_types[] = 'comment';
+						break;
+
+					case 'pings':
+						$requested_types[] = 'pingback';
+						$requested_types[] = 'trackback';
+						break;
+
+					default:
+						$requested_types[] = $requested_type;
+						break;
+				}
+			}
+
+			foreach ( $excluded_types as $excluded_type ) {
 				if (
-					! in_array( $excluded_type, $raw_types['IN'], true ) &&
+					! in_array( $excluded_type, $requested_types, true ) &&
 					! in_array( $excluded_type, $raw_types['NOT IN'], true )
 				) {
 					$raw_types['NOT IN'][] = $excluded_type;
@@ -1031,8 +1077,9 @@ class WP_Comment_Query {
 	 * Returns the query vars that get_comments() and fill_descendants() hash into cache keys.
 	 *
 	 * Ignores 'fields', 'update_comment_meta_cache', and 'update_comment_post_cache',
-	 * which do not affect query results. Adds the resolved ping types when 'pings' is
-	 * queried, since registering a ping type does not bump the comment last_changed value.
+	 * which do not affect query results. Adds the default-excluded types, and the resolved
+	 * ping types when 'pings' is queried, since changing either does not bump the comment
+	 * last_changed value.
 	 *
 	 * @since 7.3.0
 	 *
@@ -1041,6 +1088,8 @@ class WP_Comment_Query {
 	protected function get_cache_key_args(): array {
 		$_args = wp_array_slice_assoc( $this->query_vars, array_keys( $this->query_var_defaults ) );
 		unset( $_args['fields'], $_args['update_comment_meta_cache'], $_args['update_comment_post_cache'] );
+
+		$_args['default_excluded_comment_types'] = $this->default_excluded_comment_types;
 
 		$type_query_vars = array_merge(
 			(array) $this->query_vars['type'],
