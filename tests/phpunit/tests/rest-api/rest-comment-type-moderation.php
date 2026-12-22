@@ -605,7 +605,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	 *
 	 * @return array<string, array{0: string}>
 	 */
-	public function data_editorial_comment_types(): array {
+	public static function data_editorial_comment_types(): array {
 		return array(
 			'note'     => array( 'note' ),
 			'reaction' => array( 'reaction' ),
@@ -833,7 +833,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	 *
 	 * @return array<string, array{0: string}>
 	 */
-	public function data_restore_statuses(): array {
+	public static function data_restore_statuses(): array {
 		return array(
 			'unspam'  => array( 'unspam' ),
 			'untrash' => array( 'untrash' ),
@@ -1140,7 +1140,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	 *
 	 * @return array<string, array{string}>
 	 */
-	public function data_editorial_parent_types(): array {
+	public static function data_editorial_parent_types(): array {
 		return array(
 			'note'     => array( 'note' ),
 			'reaction' => array( 'reaction' ),
@@ -1173,7 +1173,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	 *
 	 * @return array<string, array{string}>
 	 */
-	public function data_hidden_parent_statuses(): array {
+	public static function data_hidden_parent_statuses(): array {
 		return array(
 			'trash' => array( 'trash' ),
 			'spam'  => array( 'spam' ),
