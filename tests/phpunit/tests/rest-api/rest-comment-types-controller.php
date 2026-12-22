@@ -378,6 +378,66 @@ class WP_Test_REST_Comment_Types_Controller extends WP_Test_REST_Controller_Test
 	}
 
 	/**
+	 * Tests that a nested `_fields` value selects a single label.
+	 *
+	 * @ticket 66731
+	 *
+	 * @dataProvider data_nested_label_field_paths
+	 *
+	 * @param string $path          The path to test.
+	 * @param bool   $is_collection Whether the path returns the collection.
+	 */
+	public function test_nested_fields_limit_labels( string $path, bool $is_collection ): void {
+		wp_set_current_user( self::$admin_id );
+
+		$request = new WP_REST_Request( 'GET', $path );
+		$request->set_param( 'context', 'edit' );
+		$request->set_param( '_fields', 'labels.name' );
+		$server   = rest_get_server();
+		$response = rest_filter_response_fields( $server->dispatch( $request ), $server, $request );
+		$data     = $response->get_data();
+
+		$this->assertIsArray( $data );
+
+		$comment_type = get_comment_type_object( 'comment' );
+		$this->assertInstanceOf( WP_Comment_Type::class, $comment_type );
+		$this->assertSame(
+			array( 'labels' => array( 'name' => $comment_type->labels->name ) ),
+			$is_collection ? $data['comment'] : $data
+		);
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{0: string, 1: bool}>
+	 */
+	public static function data_nested_label_field_paths(): array {
+		return array(
+			'collection'  => array( '/wp/v2/comment-types', true ),
+			'single item' => array( '/wp/v2/comment-types/comment', false ),
+		);
+	}
+
+	/**
+	 * Tests that labels are still encoded as a JSON object with every label.
+	 *
+	 * @ticket 66731
+	 */
+	public function test_labels_are_encoded_as_a_json_object(): void {
+		wp_set_current_user( self::$admin_id );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/comment-types/comment' );
+		$request->set_param( 'context', 'edit' );
+		$data = rest_get_server()->dispatch( $request )->get_data();
+
+		$comment_type = get_comment_type_object( 'comment' );
+		$this->assertInstanceOf( WP_Comment_Type::class, $comment_type );
+		$this->assertIsArray( $data );
+		$this->assertSame( wp_json_encode( $comment_type->labels ), wp_json_encode( $data['labels'] ) );
+	}
+
+	/**
 	 * @ticket 35214
 	 */
 	public function test_additional_field_registered_for_comment_type_is_included(): void {

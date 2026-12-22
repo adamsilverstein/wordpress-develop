@@ -213,7 +213,7 @@ class WP_REST_Comment_Types_Controller extends WP_REST_Controller {
 		}
 
 		if ( rest_is_field_included( 'labels', $fields ) ) {
-			$data['labels'] = $comment_type->labels;
+			$data['labels'] = (array) $comment_type->labels;
 		}
 
 		if ( rest_is_field_included( 'name', $fields ) ) {
