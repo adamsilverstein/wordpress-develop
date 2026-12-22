@@ -179,6 +179,54 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A render_callback on the 'comment' type also renders comments with an empty or missing type.
+	 *
+	 * @ticket 35214
+	 *
+	 * @dataProvider data_empty_comment_types
+	 *
+	 * @param string|null $comment_type Empty comment type.
+	 */
+	public function test_comment_render_callback_renders_empty_type( ?string $comment_type ): void {
+		add_filter(
+			'register_comment_comment_type_args',
+			static function ( array $args ): array {
+				$args['render_callback'] = static function (): void {
+					echo '<li class="from-filter">';
+				};
+
+				return $args;
+			}
+		);
+
+		// Rebuild the built-ins so the filter applies to them.
+		create_initial_comment_types();
+
+		$comment = self::factory()->comment->create_and_get( array( 'comment_post_ID' => $this->post_id ) );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+
+		// wp_insert_comment() would store an empty type as 'comment'.
+		$fields                 = $comment->to_array();
+		$fields['comment_type'] = $comment_type;
+
+		$output = $this->render_comments( array( new WP_Comment( (object) $fields ) ) );
+
+		$this->assertStringContainsString( '<li class="from-filter">', $output );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{ 0: string|null }>
+	 */
+	public static function data_empty_comment_types(): array {
+		return array(
+			'empty string' => array( '' ),
+			'null'         => array( null ),
+		);
+	}
+
+	/**
 	 * An explicit wp_list_comments() callback takes precedence over a type's render_callback.
 	 *
 	 * @ticket 35214

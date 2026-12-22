@@ -188,7 +188,8 @@ class Walker_Comment extends Walker {
 		}
 
 		// A registered comment type's render callback, after an explicit `callback` argument.
-		$comment_type_object = get_comment_type_object( $comment->comment_type );
+		$comment_type        = empty( $comment->comment_type ) ? 'comment' : $comment->comment_type;
+		$comment_type_object = get_comment_type_object( $comment_type );
 
 		if ( $comment_type_object && is_callable( $comment_type_object->render_callback ) ) {
 			ob_start();
