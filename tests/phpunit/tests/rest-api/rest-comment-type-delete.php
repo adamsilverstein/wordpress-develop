@@ -522,14 +522,15 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * Notes keep following the note's post.
+	 * Notes keep following the note's post. Another user's note needs more,
+	 * see Tests_REST_Note_Capabilities.
 	 *
 	 * @ticket 66734
 	 */
-	public function test_post_author_can_delete_note_on_own_post(): void {
+	public function test_post_author_can_delete_own_note_on_own_post(): void {
 		wp_set_current_user( self::$author_id );
 
-		$response = $this->dispatch_delete( $this->make_comment( 'note', self::$review_author_id ) );
+		$response = $this->dispatch_delete( $this->make_comment( 'note', self::$author_id ) );
 
 		$this->assertSame( 200, $response->get_status() );
 	}
@@ -548,7 +549,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * Only the reaction's author can remove it, even if others can edit the post.
+	 * Editing the post is not enough to remove someone else's reaction; the reactor can remove it.
 	 *
 	 * @ticket 66734
 	 */

@@ -845,13 +845,16 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The built-in types register without a capability type, so they share one cap set.
+	 * The built-in types without capabilities of their own share one cap set.
+	 * Notes and reactions declare theirs.
 	 *
 	 * @ticket 35214
 	 *
 	 * @covers ::get_comment_type_capabilities
 	 *
-	 * @dataProvider data_built_in_comment_types
+	 * @testWith ["comment"]
+	 *           ["pingback"]
+	 *           ["trackback"]
 	 *
 	 * @param string $comment_type Built-in comment type name.
 	 */

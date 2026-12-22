@@ -157,4 +157,80 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpDeleteComment_Test extends WP_XMLRPC_UnitTestCa
 		$this->assertNotIXRError( $result );
 		$this->assertTrue( $result );
 	}
+
+	/**
+	 * Creates a reaction to an open note on a post by the given author.
+	 *
+	 * @param int $post_author Post author.
+	 * @param int $reactor     Reaction author.
+	 * @return int The new comment ID.
+	 */
+	private function make_reaction( int $post_author, int $reactor ): int {
+		$post_id = self::factory()->post->create( array( 'post_author' => $post_author ) );
+		$note_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_type'     => 'note',
+				'comment_approved' => '0',
+				'user_id'          => $post_author,
+			)
+		);
+
+		return self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_parent'   => $note_id,
+				'comment_type'     => 'reaction',
+				'comment_approved' => '1',
+				'comment_content'  => '2764',
+				'user_id'          => $reactor,
+			)
+		);
+	}
+
+	/**
+	 * Comment moderators can remove someone else's reaction, as over REST.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_moderator_can_delete_another_users_reaction(): void {
+		$this->make_user_by_role( 'editor' );
+		$author_id   = self::factory()->user->create( array( 'role' => 'author' ) );
+		$reaction_id = $this->make_reaction( $author_id, $author_id );
+
+		$result = $this->myxmlrpcserver->wp_deleteComment( array( 1, 'editor', 'editor', $reaction_id ) );
+
+		$this->assertNotIXRError( $result );
+		$this->assertTrue( $result );
+	}
+
+	/**
+	 * Editing the post is not enough to remove someone else's reaction on it.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_post_author_cannot_delete_another_users_reaction(): void {
+		$author_id   = $this->make_user_by_role( 'author' );
+		$editor_id   = self::factory()->user->create( array( 'role' => 'editor' ) );
+		$reaction_id = $this->make_reaction( $author_id, $editor_id );
+
+		$result = $this->myxmlrpcserver->wp_deleteComment( array( 1, 'author', 'author', $reaction_id ) );
+
+		$this->assertIXRError( $result );
+		$this->assertSame( 403, $result->code );
+		$this->assertSame( '1', get_comment( $reaction_id )->comment_approved );
+	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_reactor_can_delete_own_reaction(): void {
+		$author_id   = $this->make_user_by_role( 'author' );
+		$reaction_id = $this->make_reaction( $author_id, $author_id );
+
+		$result = $this->myxmlrpcserver->wp_deleteComment( array( 1, 'author', 'author', $reaction_id ) );
+
+		$this->assertNotIXRError( $result );
+		$this->assertTrue( $result );
+	}
 }

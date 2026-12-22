@@ -370,20 +370,42 @@ function create_initial_comment_types(): void {
 			),
 		),
 		'note'      => array(
-			'label'    => _x( 'Notes', 'comment type general name' ),
-			'labels'   => array(
+			'label'        => _x( 'Notes', 'comment type general name' ),
+			'labels'       => array(
 				'singular_name' => _x( 'Note', 'comment type singular name' ),
 			),
-			'public'   => false,
-			'internal' => true,
+			'public'       => false,
+			'internal'     => true,
+			// A user changes their own notes; changing someone else's takes `edit_others_posts`.
+			'capabilities' => array(
+				'edit_comment'           => 'edit_wp_note',
+				'delete_comment'         => 'delete_wp_note',
+				'edit_comments'          => 'edit_posts',
+				'edit_others_comments'   => 'edit_others_posts',
+				'delete_comments'        => 'edit_posts',
+				'delete_others_comments' => 'edit_others_posts',
+			),
 		),
 		'reaction'  => array(
-			'label'    => _x( 'Reactions', 'comment type general name' ),
-			'labels'   => array(
+			'label'        => _x( 'Reactions', 'comment type general name' ),
+			'labels'       => array(
 				'singular_name' => _x( 'Reaction', 'comment type singular name' ),
 			),
-			'public'   => false,
-			'internal' => true,
+			'public'       => false,
+			'internal'     => true,
+			/*
+			 * A reaction speaks for its author, so nobody else can edit it.
+			 * Comment moderators who can edit the post may remove someone
+			 * else's, for example an orphaned or abusive one.
+			 */
+			'capabilities' => array(
+				'edit_comment'           => 'edit_wp_reaction',
+				'edit_comments'          => 'edit_posts',
+				'edit_others_comments'   => 'do_not_allow',
+				'delete_comment'         => 'delete_wp_reaction',
+				'delete_comments'        => 'edit_posts',
+				'delete_others_comments' => 'moderate_comments',
+			),
 		),
 	);
 
@@ -3725,6 +3747,30 @@ function wp_get_note_mentioned_user_ids( string $content ): array {
 }
 
 /**
+ * Checks whether a user can edit the post a note or reaction sits on.
+ *
+ * This is what reading a note takes, in the REST API and in mention emails.
+ * Changing one goes through the `edit_comment` and `delete_comment` meta
+ * capabilities, which also require it. A note without a post falls back to
+ * `edit_posts`.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @param int        $user_id User ID.
+ * @param WP_Comment $comment Note or reaction comment object.
+ * @return bool Whether the user can edit the comment's post.
+ */
+function _wp_user_can_edit_note_post( int $user_id, WP_Comment $comment ): bool {
+	$post_id = (int) $comment->comment_post_ID;
+
+	// get_post( 0 ) would return the global post.
+	$post = $post_id > 0 ? get_post( $post_id ) : null;
+
+	return $post ? user_can( $user_id, 'edit_post', $post->ID ) : user_can( $user_id, 'edit_posts' );
+}
+
+/**
  * Notifies mentioned users about a new note.
  *
  * Runs on {@see 'rest_insert_comment'} alongside the post author notification.
@@ -3788,12 +3834,12 @@ function wp_notify_note_mentions( ?WP_Comment $comment, $request = null, bool $c
 		/*
 		 * Only notify users who can actually read the note. Notes are
 		 * internal: WP_REST_Comments_Controller::check_read_permission()
-		 * only exposes a note to its author or to users who can edit it, so
-		 * the email audience is held to the same bar. A plain read_post
-		 * check would leak note content to, for example, subscribers on a
-		 * public post, who cannot see the note in the editor.
+		 * only exposes a note to its author or to users who can edit its
+		 * post, so the email audience is held to the same bar. A plain
+		 * read_post check would leak note content to, for example,
+		 * subscribers on a public post, who cannot see the note in the editor.
 		 */
-		if ( ! user_can( $user_id, 'edit_comment', $comment->comment_ID ) ) {
+		if ( ! _wp_user_can_edit_note_post( $user_id, $comment ) ) {
 			continue;
 		}
 
