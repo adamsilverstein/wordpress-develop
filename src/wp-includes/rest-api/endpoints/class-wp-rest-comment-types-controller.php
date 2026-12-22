@@ -113,9 +113,18 @@ class WP_REST_Comment_Types_Controller extends WP_REST_Controller {
 		$data  = array();
 		$types = get_comment_types( array( 'show_in_rest' => true ), 'objects' );
 
+		// The route turns off `_fields` processing for the keyed collection, but each item should honor it.
+		$item_request = clone $request;
+		$item_request->set_attributes(
+			array_merge(
+				$request->get_attributes(),
+				array( 'data_processing' => array( 'fields' => true ) )
+			)
+		);
+
 		// Edit-context requests are gated globally by get_items_permissions_check().
 		foreach ( $types as $type ) {
-			$comment_type = $this->prepare_item_for_response( $type, $request );
+			$comment_type = $this->prepare_item_for_response( $type, $item_request );
 			$item         = $this->prepare_response_for_collection( $comment_type );
 
 			if ( isset( $request['_fields'] ) ) {

@@ -309,6 +309,75 @@ class WP_Test_REST_Comment_Types_Controller extends WP_Test_REST_Controller_Test
 	}
 
 	/**
+	 * Tests that a collection request only runs the additional field callbacks it asks for.
+	 *
+	 * @ticket 66731
+	 */
+	public function test_get_items_with_fields_skips_callbacks_of_other_fields(): void {
+		$calls = array(
+			'requested_field' => 0,
+			'other_field'     => 0,
+		);
+
+		foreach ( array_keys( $calls ) as $field_name ) {
+			register_rest_field(
+				'comment-type',
+				$field_name,
+				array(
+					'get_callback' => static function () use ( &$calls, $field_name ): string {
+						++$calls[ $field_name ];
+						return 'custom value';
+					},
+					'schema'       => array( 'type' => 'string' ),
+				)
+			);
+		}
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/comment-types' );
+		$request->set_param( '_fields', 'slug,requested_field' );
+		$server   = rest_get_server();
+		$response = rest_filter_response_fields( $server->dispatch( $request ), $server, $request );
+		$data     = $response->get_data();
+
+		$GLOBALS['wp_rest_additional_fields'] = array();
+
+		$this->assertIsArray( $data );
+		$this->assertSame(
+			array(
+				'slug'            => 'comment',
+				'requested_field' => 'custom value',
+			),
+			$data['comment']
+		);
+		$this->assertSame( count( $data ), $calls['requested_field'], 'The requested field should be prepared once per type.' );
+		$this->assertSame( 0, $calls['other_field'], 'A field that was not requested should not be prepared.' );
+	}
+
+	/**
+	 * Tests that `_fields` can select a key added by the `rest_prepare_comment_type` filter.
+	 *
+	 * @ticket 66731
+	 */
+	public function test_get_items_with_fields_keeps_requested_keys_added_by_filter(): void {
+		add_filter(
+			'rest_prepare_comment_type',
+			static function ( WP_REST_Response $response ): WP_REST_Response {
+				$response->set_data( array_merge( (array) $response->get_data(), array( 'added' => 'filtered' ) ) );
+				return $response;
+			}
+		);
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/comment-types' );
+		$request->set_param( '_fields', 'added' );
+		$server   = rest_get_server();
+		$response = rest_filter_response_fields( $server->dispatch( $request ), $server, $request );
+		$data     = $response->get_data();
+
+		$this->assertIsArray( $data );
+		$this->assertSame( array( 'added' => 'filtered' ), $data['comment'] );
+	}
+
+	/**
 	 * @ticket 35214
 	 */
 	public function test_additional_field_registered_for_comment_type_is_included(): void {
