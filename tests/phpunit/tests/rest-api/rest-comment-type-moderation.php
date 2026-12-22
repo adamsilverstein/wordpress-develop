@@ -160,8 +160,8 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * The type's `edit_others_reviews` primitive also grants moderation through the
-	 * `edit_comment` fallback in `check_edit_permission()`.
+	 * The type's `edit_others_reviews` primitive grants editing through the
+	 * `edit_comment` fallback in `check_edit_permission()`, but not status changes.
 	 *
 	 * @ticket 35214
 	 */
@@ -491,18 +491,13 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * Reading an orphaned independent-type comment requires the type's own
-	 * capabilities on both checks: its moderation primitive for the orphan gate
-	 * and its edit primitives for the final edit_comment check.
+	 * The type's moderation primitive is enough to read an orphaned comment of an
+	 * independent type; its edit primitives are not needed.
 	 *
 	 * @ticket 35214
 	 */
-	public function test_review_moderator_with_edit_cap_can_read_orphaned_review_comment(): void {
-		$full_review_moderator = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
-		$full_review_moderator->add_cap( 'moderate_reviews' );
-		$full_review_moderator->add_cap( 'edit_others_reviews' );
-
-		wp_set_current_user( $full_review_moderator->ID );
+	public function test_review_moderator_can_read_orphaned_review_comment(): void {
+		wp_set_current_user( self::$review_moderator_id );
 
 		$response = $this->dispatch_get( $this->make_comment( 'review', 0 ) );
 
