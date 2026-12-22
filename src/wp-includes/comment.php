@@ -991,7 +991,12 @@ function _get_registered_primitive_capabilities(): array {
 
 	foreach ( (array) $wp_post_types as $post_type_object ) {
 		$caps = get_object_vars( $post_type_object->cap );
-		unset( $caps['edit_post'], $caps['read_post'], $caps['delete_post'] );
+
+		// Without `map_meta_cap`, the singular capabilities are checked as primitives too.
+		if ( $post_type_object->map_meta_cap ) {
+			unset( $caps['edit_post'], $caps['read_post'], $caps['delete_post'] );
+		}
+
 		$names = array_merge( $names, array_values( $caps ) );
 	}
 
