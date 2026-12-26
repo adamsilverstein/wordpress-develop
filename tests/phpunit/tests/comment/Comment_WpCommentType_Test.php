@@ -317,4 +317,23 @@ class Comment_WpCommentType_Test extends WP_UnitTestCase {
 		$this->assertInstanceOf( stdClass::class, $comment_type->cap );
 		$this->assertSame( 'edit_comment', $comment_type->cap->edit_comment );
 	}
+
+	/**
+	 * @ticket 66734
+	 */
+	public function test_requires_edit_post_defaults_to_false_and_is_cast_to_bool(): void {
+		$default = new WP_Comment_Type( 'foo' );
+		$this->assertFalse( $default->requires_edit_post );
+
+		add_filter(
+			'register_comment_type_args',
+			static function ( array $args ): array {
+				$args['requires_edit_post'] = '1';
+				return $args;
+			}
+		);
+
+		$filtered = new WP_Comment_Type( 'foo' );
+		$this->assertTrue( $filtered->requires_edit_post );
+	}
 }

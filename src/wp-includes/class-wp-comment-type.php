@@ -24,6 +24,7 @@
  *     internal?:    bool,
  *     capability_type?: string|string[],
  *     capabilities?: array<string, string>,
+ *     requires_edit_post?: bool,
  *     _builtin?:    bool,
  *     ...
  * }
@@ -109,12 +110,20 @@ final class WP_Comment_Type {
 	/**
 	 * Capabilities for this comment type.
 	 *
-	 * Advisory only; map_meta_cap() does not consult them yet.
-	 * See get_comment_type_capabilities().
+	 * Built by get_comment_type_capabilities() and enforced by map_meta_cap().
 	 *
 	 * @since 7.3.0
 	 */
 	public stdClass $cap;
+
+	/**
+	 * Whether actions gated by the type's own capabilities also require edit access to the parent post.
+	 *
+	 * Default false.
+	 *
+	 * @since 7.3.0
+	 */
+	public bool $requires_edit_post = false;
 
 	/**
 	 * Whether this comment type is a native or "built-in" comment type.
@@ -204,13 +213,14 @@ final class WP_Comment_Type {
 
 		// No 'label' default, so get_comment_type_labels() can fall back to the default name.
 		$defaults = array(
-			'labels'          => array(),
-			'description'     => '',
-			'public'          => true,
-			'internal'        => false,
-			'capability_type' => 'comment',
-			'capabilities'    => array(),
-			'_builtin'        => false,
+			'labels'             => array(),
+			'description'        => '',
+			'public'             => true,
+			'internal'           => false,
+			'capability_type'    => 'comment',
+			'capabilities'       => array(),
+			'requires_edit_post' => false,
+			'_builtin'           => false,
 		);
 
 		$args = array_merge( $defaults, (array) $args );
@@ -219,10 +229,11 @@ final class WP_Comment_Type {
 		$args['_builtin'] = $is_builtin;
 
 		// The filters can return anything, so match the declared property types before assigning.
-		$args['labels']      = is_array( $args['labels'] ) || is_object( $args['labels'] ) ? (object) (array) $args['labels'] : new stdClass();
-		$args['description'] = is_string( $args['description'] ) ? $args['description'] : '';
-		$args['public']      = (bool) $args['public'];
-		$args['internal']    = (bool) $args['internal'];
+		$args['labels']             = is_array( $args['labels'] ) || is_object( $args['labels'] ) ? (object) (array) $args['labels'] : new stdClass();
+		$args['description']        = is_string( $args['description'] ) ? $args['description'] : '';
+		$args['public']             = (bool) $args['public'];
+		$args['internal']           = (bool) $args['internal'];
+		$args['requires_edit_post'] = (bool) $args['requires_edit_post'];
 
 		if ( array_key_exists( 'label', $args ) && ! is_string( $args['label'] ) ) {
 			unset( $args['label'] );

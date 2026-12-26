@@ -420,7 +420,8 @@ function create_initial_comment_types(): void {
  *
  * @since 7.3.0
  *
- * @global WP_Comment_Type[] $wp_comment_types List of comment types.
+ * @global WP_Comment_Type[]     $wp_comment_types       List of comment types.
+ * @global array<string, string> $comment_type_meta_caps Comment type meta capabilities.
  *
  * @param string $comment_type Comment type key. Must not exceed 20 characters and may only
  *                             contain lowercase alphanumeric characters, dashes, and underscores.
@@ -428,32 +429,38 @@ function create_initial_comment_types(): void {
  * @param array  $args {
  *     Optional. Array of arguments for registering a comment type. Default empty array.
  *
- *     @type string        $label           Name of the comment type. Usually plural.
- *                                          Default is the value of $labels['name'].
- *     @type string[]      $labels          An array of labels for this comment type. If not set, the
- *                                          default comment labels are used. See
- *                                          get_comment_type_labels() for a full list of supported
- *                                          labels.
- *     @type string        $description     A short descriptive summary of what the comment type is.
- *                                          Default empty.
- *     @type bool          $public          Whether the comment type is intended for use publicly
- *                                          either via the admin interface or by front-end users.
- *                                          Core does not currently act on this argument.
- *                                          Default true.
- *     @type bool          $internal        Whether the comment type is for internal use only.
- *                                          Internal types are added to the
- *                                          {@see 'default_excluded_comment_types'} list.
- *                                          Default false.
- *     @type string|array  $capability_type The base used to build the edit, delete, and moderate
- *                                          capabilities. May be an array of singular and plural
- *                                          bases, e.g. array( 'story', 'stories' ). Default 'comment'.
- *     @type string[]      $capabilities    Capabilities for this comment type, overriding those built
- *                                          from $capability_type. Advisory only; core does not
- *                                          enforce them. See get_comment_type_capabilities().
- *     @type bool          $_builtin        For internal core use only. Marks the type as native to
- *                                          WordPress, which blocks it from being re-registered or
- *                                          unregistered. Cannot be changed by the
- *                                          {@see 'register_comment_type_args'} filters. Default false.
+ *     @type string        $label              Name of the comment type. Usually plural.
+ *                                             Default is the value of $labels['name'].
+ *     @type string[]      $labels             An array of labels for this comment type. If not set, the
+ *                                             default comment labels are used. See
+ *                                             get_comment_type_labels() for a full list of supported
+ *                                             labels.
+ *     @type string        $description        A short descriptive summary of what the comment type is.
+ *                                             Default empty.
+ *     @type bool          $public             Whether the comment type is intended for use publicly
+ *                                             either via the admin interface or by front-end users.
+ *                                             Core does not currently act on this argument.
+ *                                             Default true.
+ *     @type bool          $internal           Whether the comment type is for internal use only.
+ *                                             Internal types are added to the
+ *                                             {@see 'default_excluded_comment_types'} list.
+ *                                             Default false.
+ *     @type string|array  $capability_type    The base used to build the edit, delete, and moderate
+ *                                             capabilities. May be an array of singular and plural
+ *                                             bases, e.g. array( 'story', 'stories' ). Default 'comment'.
+ *     @type string[]      $capabilities       Capabilities for this comment type, overriding those built
+ *                                             from $capability_type. map_meta_cap() enforces them for
+ *                                             the `edit_comment`, `delete_comment`, and `moderate_comment`
+ *                                             meta capabilities, which wp-admin, the REST API, and
+ *                                             XML-RPC check for status changes and deletion.
+ *                                             See get_comment_type_capabilities().
+ *     @type bool          $requires_edit_post Whether actions gated by the type's own capabilities also
+ *                                             require edit access to the parent post. Has no effect on
+ *                                             actions that use the default capabilities. Default false.
+ *     @type bool          $_builtin           For internal core use only. Marks the type as native to
+ *                                             WordPress, which blocks it from being re-registered or
+ *                                             unregistered. Cannot be changed by the
+ *                                             {@see 'register_comment_type_args'} filters. Default false.
  * }
  * @return WP_Comment_Type|WP_Error The registered comment type object on success,
  *                                  WP_Error object on failure.
@@ -467,12 +474,13 @@ function create_initial_comment_types(): void {
  *     internal?:    bool,
  *     capability_type?: string|string[],
  *     capabilities?: array<string, string>,
+ *     requires_edit_post?: bool,
  *     _builtin?:    bool,
  *     ...
  * } $args
  */
 function register_comment_type( string $comment_type, array $args = array() ) {
-	global $wp_comment_types;
+	global $wp_comment_types, $comment_type_meta_caps;
 
 	if ( ! is_array( $wp_comment_types ) ) {
 		$wp_comment_types = array();
@@ -526,9 +534,21 @@ function register_comment_type( string $comment_type, array $args = array() ) {
 		return new WP_Error( 'comment_type_reserved', __( 'This comment type name is reserved.' ) );
 	}
 
+	$is_reregistration = isset( $wp_comment_types[ $comment_type ] );
+
 	$comment_type_object = new WP_Comment_Type( $comment_type, $args );
 
 	$wp_comment_types[ $comment_type ] = $comment_type_object;
+
+	/*
+	 * Drop translations left by a replaced registration, and those named after
+	 * a primitive of this type, which an earlier type may have claimed.
+	 */
+	$primitives = array_diff_key( get_object_vars( $comment_type_object->cap ), array_flip( array( 'edit_comment', 'delete_comment', 'moderate_comment' ) ) );
+
+	if ( $is_reregistration || array_intersect_key( (array) $comment_type_meta_caps, array_flip( array_filter( $primitives, 'is_string' ) ) ) ) {
+		_rebuild_comment_type_meta_capabilities();
+	}
 
 	/**
 	 * Fires after a comment type is registered.
@@ -587,6 +607,9 @@ function unregister_comment_type( string $comment_type ) {
 	}
 
 	unset( $wp_comment_types[ $comment_type ] );
+
+	// Another type may share a translation, so rebuild rather than unset by name.
+	_rebuild_comment_type_meta_capabilities();
 
 	/**
 	 * Fires after a comment type is unregistered.
@@ -764,17 +787,23 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
  * `capability_type` argument. A string base is pluralized by appending an 's';
  * an array supplies the singular and plural bases, e.g. array( 'story', 'stories' ).
  *
- * The capabilities are advisory: map_meta_cap() does not consult them yet, so
- * declaring them does not restrict anyone. Of the default names, core maps only
- * `edit_comment` and grants only `moderate_comments`; checking any other one,
- * such as `current_user_can( $type->cap->delete_comments )`, fails for every
- * user but a super admin.
+ * By default, editing and deleting a comment derive from its parent post, and
+ * moderating requires `moderate_comments`. When a type overrides an action's meta
+ * capability or plural primitives, for example with `capability_type => 'review'`,
+ * map_meta_cap() instead requires the matching plural primitive (e.g. `edit_reviews`). No role
+ * has these by default; the plugin registering the type must grant them.
  *
  * A meta capability that core or an already registered post type maps, such as
  * `edit_post` from a base of 'post', would be resolved against the wrong object.
  * A base that generates one falls back to 'comment', and an override naming one,
  * primitive or meta, is ignored. Primitive names may otherwise be shared: a plural
  * name shared with a post type, such as `edit_reviews`, is granted together with it.
+ *
+ * The choice is per action: overriding `edit_comment`, `edit_comments`, or
+ * `edit_others_comments` gates editing by the type's primitives while deletion
+ * still follows the parent post. Editing or deleting a comment by another user,
+ * or by an anonymous author, requires the `edit_others_comments` or
+ * `delete_others_comments` primitive instead.
  *
  * An invalid `capability_type` falls back to 'comment', and invalid `capabilities`
  * entries are dropped, each with a _doing_it_wrong() notice. `$args` is not modified.
@@ -884,7 +913,158 @@ function get_comment_type_capabilities( $args ): stdClass {
 		);
 	}
 
+	_comment_type_meta_capabilities( $capabilities );
+
 	return (object) $capabilities;
+}
+
+/**
+ * Stores custom comment type meta capability names for map_meta_cap().
+ *
+ * Only `edit_comment`, `delete_comment`, and `moderate_comment` are stored.
+ * Names already registered as post type meta capabilities, and names of
+ * primitives (the generic comment ones, the type's own, or those of any
+ * registered comment type or post type), are skipped.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @global array<string, string> $comment_type_meta_caps Used to store comment type meta capabilities.
+ * @global array<string, string> $post_type_meta_caps    Post type meta capabilities, checked for collisions.
+ *
+ * @param array<mixed> $capabilities Comment type capabilities, keyed by generic capability name.
+ * @param bool         $notify       Optional. Whether to report skipped names. Default true.
+ */
+function _comment_type_meta_capabilities( array $capabilities, bool $notify = true ): void {
+	global $comment_type_meta_caps, $post_type_meta_caps;
+
+	// A meta capability named after a primitive would capture every bare check of it.
+	$primitive_keys = array( 'edit_comments', 'edit_others_comments', 'delete_comments', 'delete_others_comments', 'moderate_comments' );
+	$primitives     = array_merge( $primitive_keys, array_values( array_intersect_key( $capabilities, array_flip( $primitive_keys ) ) ) );
+
+	$registered = null;
+
+	foreach ( array( 'edit_comment', 'delete_comment', 'moderate_comment' ) as $core ) {
+		$custom = $capabilities[ $core ] ?? null;
+
+		if ( ! is_string( $custom ) || $core === $custom ) {
+			continue;
+		}
+
+		// Other types' primitives are only gathered when a custom name needs checking.
+		$registered ??= _get_registered_primitive_capabilities();
+
+		if ( in_array( $custom, $primitives, true ) || isset( $registered[ $custom ] ) ) {
+			/* translators: %s: Capability name. */
+			$message = __( 'The meta capability "%s" has the name of a primitive capability and cannot be used for a comment type.' );
+		} elseif ( isset( $post_type_meta_caps[ $custom ] ) ) {
+			/* translators: %s: Capability name. */
+			$message = __( 'The meta capability "%s" is already registered for a post type and cannot be reused for a comment type.' );
+		} else {
+			$comment_type_meta_caps[ $custom ] = $core;
+			continue;
+		}
+
+		if ( $notify ) {
+			_doing_it_wrong( 'register_comment_type', sprintf( $message, $custom ), '7.3.0' );
+		}
+	}
+}
+
+/**
+ * Retrieves the primitive capability names of the registered comment and post types.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @global array<string, WP_Comment_Type> $wp_comment_types List of comment types.
+ * @global array<string, WP_Post_Type>    $wp_post_types    List of post types.
+ *
+ * @return array<string, true> Primitive capability names as keys.
+ */
+function _get_registered_primitive_capabilities(): array {
+	global $wp_comment_types, $wp_post_types;
+
+	$names = array();
+
+	foreach ( (array) $wp_comment_types as $comment_type_object ) {
+		$caps = get_object_vars( $comment_type_object->cap );
+		unset( $caps['edit_comment'], $caps['delete_comment'], $caps['moderate_comment'] );
+		$names = array_merge( $names, array_values( $caps ) );
+	}
+
+	foreach ( (array) $wp_post_types as $post_type_object ) {
+		$caps = get_object_vars( $post_type_object->cap );
+
+		// Without `map_meta_cap`, the singular capabilities are checked as primitives too.
+		if ( $post_type_object->map_meta_cap ) {
+			unset( $caps['edit_post'], $caps['read_post'], $caps['delete_post'] );
+		}
+
+		$names = array_merge( $names, array_values( $caps ) );
+	}
+
+	return array_fill_keys( array_filter( $names, 'is_string' ), true );
+}
+
+/**
+ * Rebuilds the comment type meta capability translations from the registered types.
+ *
+ * Translations are keyed by custom name and can be shared by several types,
+ * so they are rebuilt instead of removed one type at a time.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @global array<string, string>          $comment_type_meta_caps Used to store comment type meta capabilities.
+ * @global array<string, WP_Comment_Type> $wp_comment_types       List of comment types.
+ */
+function _rebuild_comment_type_meta_capabilities(): void {
+	global $comment_type_meta_caps, $wp_comment_types;
+
+	$comment_type_meta_caps = array();
+
+	foreach ( (array) $wp_comment_types as $comment_type_object ) {
+		_comment_type_meta_capabilities( get_object_vars( $comment_type_object->cap ), false );
+	}
+}
+
+/**
+ * Determines whether a comment type takes an action out of the default capability model.
+ *
+ * An edit or delete action is the type's own when its meta capability or either
+ * plural primitive is renamed, for example `edit_comment`, `edit_comments` or
+ * `edit_others_comments`. Moderation is the type's own when `moderate_comments`
+ * is renamed. map_meta_cap() and the gates that call it use this rule.
+ *
+ * @since 7.3.0
+ * @access private
+ *
+ * @param WP_Comment_Type|null $comment_type Comment type object, or null for an unregistered type.
+ * @param string               $action       One of 'edit', 'delete' or 'moderate'.
+ * @return bool Whether the type uses its own capabilities for the action.
+ *
+ * @phpstan-assert-if-true !null $comment_type
+ */
+function _comment_type_uses_own_capabilities( ?WP_Comment_Type $comment_type, string $action ): bool {
+	$action_caps = array(
+		'edit'     => array( 'edit_comment', 'edit_comments', 'edit_others_comments' ),
+		'delete'   => array( 'delete_comment', 'delete_comments', 'delete_others_comments' ),
+		'moderate' => array( 'moderate_comments' ),
+	);
+
+	if ( ! $comment_type || ! isset( $action_caps[ $action ] ) ) {
+		return false;
+	}
+
+	foreach ( $action_caps[ $action ] as $cap ) {
+		// The `cap` object is public, so a missing name counts as renamed.
+		if ( ! isset( $comment_type->cap->$cap ) || $cap !== $comment_type->cap->$cap ) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /**
