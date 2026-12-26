@@ -20,7 +20,6 @@
  *     label?:       string,
  *     labels?:      string[],
  *     description?: string,
- *     public?:      bool,
  *     internal?:    bool,
  *     _builtin?:    bool,
  *     ...
@@ -71,17 +70,6 @@ final class WP_Comment_Type {
 	 * @since 7.3.0
 	 */
 	public string $description = '';
-
-	/**
-	 * Whether a comment type is intended for use publicly either via the admin interface or by front-end users.
-	 *
-	 * Core does not currently act on this property.
-	 *
-	 * Default true.
-	 *
-	 * @since 7.3.0
-	 */
-	public bool $public = true;
 
 	/**
 	 * Whether the comment type is for internal use only.
@@ -155,7 +143,9 @@ final class WP_Comment_Type {
 		/**
 		 * Filters the arguments for registering a comment type.
 		 *
-		 * Changes to the `_builtin` argument are ignored.
+		 * Changes to the `_builtin` argument are ignored. Other arguments can be changed
+		 * for built-in types too: setting `internal` for 'pingback', for example, leaves
+		 * pingbacks out of default results like any other internal type.
 		 *
 		 * @since 7.3.0
 		 *
