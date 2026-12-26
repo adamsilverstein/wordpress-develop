@@ -580,30 +580,21 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 			// Registered keys are lowercase; match a stored type regardless of case.
 			$comment_type = get_comment_type_object( strtolower( $comment->comment_type ) );
 
+			$action       = str_replace( '_comment', '', $cap );
+			$uses_own_cap = _comment_type_uses_own_capabilities( $comment_type, $action );
+
 			/*
 			 * Unregistered and default-model types fall back to `moderate_comments`.
+			 * For editing and deleting, a type that overrides the meta capability or
+			 * either of its plural primitives is gated by those primitives. Otherwise
+			 * permission derives from the parent post.
+			 *
 			 * The `cap` object is public, so deny a non-string or empty primitive.
 			 */
-			if ( 'moderate_comment' === $cap ) {
+			if ( 'moderate' === $action ) {
 				$primitive = $comment_type ? $comment_type->cap->moderate_comments : 'moderate_comments';
 				$caps[]    = is_string( $primitive ) && '' !== $primitive ? $primitive : 'do_not_allow';
-				break;
-			}
-
-			if ( 'delete_comment' === $cap ) {
-				$own_cap    = 'delete_comments';
-				$others_cap = 'delete_others_comments';
-			} else {
-				$own_cap    = 'edit_comments';
-				$others_cap = 'edit_others_comments';
-			}
-
-			/*
-			 * A type that overrides this meta capability or either of its plural
-			 * primitives is gated by those primitives, without consulting the parent
-			 * post. Otherwise permission derives from the parent post.
-			 */
-			if ( ! _comment_type_uses_own_capabilities( $comment_type, 'delete_comment' === $cap ? 'delete' : 'edit' ) ) {
+			} elseif ( ! $uses_own_cap ) {
 				$post = get_post( $comment->comment_post_ID );
 
 				/*
@@ -617,10 +608,21 @@ function map_meta_cap( $cap, $user_id, ...$args ) {
 				}
 			} else {
 				// An anonymous comment has no owner, so it always takes the "others" primitive.
-				$is_own = $comment->user_id && (int) $comment->user_id === (int) $user_id;
+				$is_own     = $comment->user_id && (int) $comment->user_id === (int) $user_id;
+				$own_cap    = "{$action}_comments";
+				$others_cap = "{$action}_others_comments";
 
 				$primitive = $is_own ? ( $comment_type->cap->$own_cap ?? null ) : ( $comment_type->cap->$others_cap ?? null );
 				$caps[]    = is_string( $primitive ) && '' !== $primitive ? $primitive : 'do_not_allow';
+			}
+
+			if ( $uses_own_cap && $comment_type->requires_edit_post ) {
+				// get_post( 0 ) would return the global post.
+				$post = $comment->comment_post_ID > 0 ? get_post( (int) $comment->comment_post_ID ) : null;
+				$caps = array_merge(
+					$caps,
+					$post ? map_meta_cap( 'edit_post', $user_id, $post->ID ) : map_meta_cap( 'edit_posts', $user_id )
+				);
 			}
 			break;
 		case 'unfiltered_upload':
