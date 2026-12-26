@@ -374,7 +374,6 @@ function create_initial_comment_types(): void {
 			'labels'       => array(
 				'singular_name' => _x( 'Note', 'comment type singular name' ),
 			),
-			'public'       => false,
 			'internal'     => true,
 			// A user changes their own notes; changing someone else's takes `edit_others_posts`.
 			'capabilities' => array(
@@ -391,7 +390,6 @@ function create_initial_comment_types(): void {
 			'labels'       => array(
 				'singular_name' => _x( 'Reaction', 'comment type singular name' ),
 			),
-			'public'       => false,
 			'internal'     => true,
 			/*
 			 * A reaction speaks for its author, so nobody else can edit it.
@@ -451,35 +449,34 @@ function create_initial_comment_types(): void {
  * @param array  $args {
  *     Optional. Array of arguments for registering a comment type. Default empty array.
  *
- *     @type string        $label           Name of the comment type. Usually plural.
- *                                          Default is the value of $labels['name'].
- *     @type string[]      $labels          An array of labels for this comment type. If not set, the
- *                                          default comment labels are used. See
- *                                          get_comment_type_labels() for a full list of supported
- *                                          labels.
- *     @type string        $description     A short descriptive summary of what the comment type is.
- *                                          Default empty.
- *     @type bool          $public          Whether the comment type is intended for use publicly
- *                                          either via the admin interface or by front-end users.
- *                                          Core does not currently act on this argument.
- *                                          Default true.
- *     @type bool          $internal        Whether the comment type is for internal use only.
- *                                          Internal types are added to the
- *                                          {@see 'default_excluded_comment_types'} list.
- *                                          Default false.
- *     @type string|array  $capability_type The base used to build the edit, delete, and moderate
- *                                          capabilities. May be an array of singular and plural
- *                                          bases, e.g. array( 'story', 'stories' ). Default 'comment'.
- *     @type string[]      $capabilities    Capabilities for this comment type, overriding those built
- *                                          from $capability_type. map_meta_cap() enforces them for
- *                                          the `edit_comment`, `delete_comment`, and `moderate_comment`
- *                                          meta capabilities, which wp-admin, the REST API, and
- *                                          XML-RPC check for status changes and deletion.
- *                                          See get_comment_type_capabilities().
- *     @type bool          $_builtin        For internal core use only. Marks the type as native to
- *                                          WordPress, which blocks it from being re-registered or
- *                                          unregistered. Cannot be changed by the
- *                                          {@see 'register_comment_type_args'} filters. Default false.
+ *     @type string        $label              Name of the comment type. Usually plural.
+ *                                             Default is the value of $labels['name'].
+ *     @type string[]      $labels             An array of labels for this comment type. If not set, the
+ *                                             default comment labels are used. See
+ *                                             get_comment_type_labels() for a full list of supported
+ *                                             labels.
+ *     @type string        $description        A short descriptive summary of what the comment type is.
+ *                                             Default empty.
+ *     @type bool          $internal           Whether the comment type is for internal use only.
+ *                                             Internal types are added to the
+ *                                             {@see 'default_excluded_comment_types'} list.
+ *                                             Default false.
+ *     @type string|array  $capability_type    The base used to build the edit, delete, and moderate
+ *                                             capabilities. May be an array of singular and plural
+ *                                             bases, e.g. array( 'story', 'stories' ). Default 'comment'.
+ *     @type string[]      $capabilities       Capabilities for this comment type, overriding those built
+ *                                             from $capability_type. map_meta_cap() enforces them for
+ *                                             the `edit_comment`, `delete_comment`, and `moderate_comment`
+ *                                             meta capabilities, which wp-admin, the REST API, and
+ *                                             XML-RPC check for status changes and deletion.
+ *                                             See get_comment_type_capabilities().
+ *     @type bool          $requires_edit_post Whether actions gated by the type's own capabilities also
+ *                                             require edit access to the parent post. Has no effect on
+ *                                             actions that use the default capabilities. Default false.
+ *     @type bool          $_builtin           For internal core use only. Marks the type as native to
+ *                                             WordPress, which blocks it from being re-registered or
+ *                                             unregistered. Cannot be changed by the
+ *                                             {@see 'register_comment_type_args'} filters. Default false.
  * }
  * @return WP_Comment_Type|WP_Error The registered comment type object on success,
  *                                  WP_Error object on failure.
@@ -489,10 +486,10 @@ function create_initial_comment_types(): void {
  *     label?:       string,
  *     labels?:      string[],
  *     description?: string,
- *     public?:      bool,
  *     internal?:    bool,
  *     capability_type?: string|string[],
  *     capabilities?: array<string, string>,
+ *     requires_edit_post?: bool,
  *     _builtin?:    bool,
  *     ...
  * } $args
@@ -734,7 +731,6 @@ function comment_type_exists( $comment_type ): bool {
  *     @type string $name          General name for the comment type, usually plural. The same as and
  *                                 overridden by `$comment_type_object->label`. Default 'Comments'.
  *     @type string $singular_name Name for one object of this comment type. Default 'Comment'.
- *     @type string $menu_name     Label for the menu name. Default is the same as `name`.
  * }
  */
 function get_comment_type_labels( $comment_type_object ): stdClass {
@@ -743,8 +739,6 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
 	foreach ( WP_Comment_Type::get_default_labels() as $key => $value ) {
 		$defaults[ $key ] = $value[0];
 	}
-
-	$defaults['menu_name'] = $defaults['name'];
 
 	// Drop non-string values, so a null or array label falls back to its default.
 	$labels = array_filter( (array) $comment_type_object->labels, 'is_string' );
@@ -755,10 +749,6 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
 
 	if ( ! isset( $labels['singular_name'] ) && isset( $labels['name'] ) ) {
 		$labels['singular_name'] = $labels['name'];
-	}
-
-	if ( ! isset( $labels['menu_name'] ) && isset( $labels['name'] ) ) {
-		$labels['menu_name'] = $labels['name'];
 	}
 
 	$labels = (object) array_merge( $defaults, $labels );
@@ -791,7 +781,7 @@ function get_comment_type_labels( $comment_type_object ): stdClass {
 	/**
 	 * Ensure that the filtered labels contain all required default values.
 	 *
-	 * @var object{name: string, singular_name: string, menu_name: string}&stdClass $labels
+	 * @var object{name: string, singular_name: string}&stdClass $labels
 	 */
 	$labels = (object) array_merge( (array) $default_labels, array_filter( (array) $labels, 'is_string' ) );
 
