@@ -935,4 +935,23 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 			);
 		}
 	}
+
+	/**
+	 * Keeping the generic `moderate_comment` name does not return moderation to the default model.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_generic_moderate_meta_cap_still_uses_the_type_primitive(): void {
+		register_comment_type(
+			'review',
+			array(
+				'capability_type' => 'review',
+				'capabilities'    => array( 'moderate_comment' => 'moderate_comment' ),
+			)
+		);
+
+		$review_id = $this->make_comment( 'review' );
+
+		$this->assertSame( array( 'moderate_reviews' ), map_meta_cap( 'moderate_comment', self::$admin_id, $review_id ) );
+	}
 }
