@@ -374,6 +374,7 @@ function create_initial_comment_types(): void {
 			'labels'   => array(
 				'singular_name' => _x( 'Note', 'comment type singular name' ),
 			),
+			'public'   => false,
 			'internal' => true,
 		),
 		'reaction'  => array(
@@ -381,6 +382,7 @@ function create_initial_comment_types(): void {
 			'labels'   => array(
 				'singular_name' => _x( 'Reaction', 'comment type singular name' ),
 			),
+			'public'   => false,
 			'internal' => true,
 		),
 	);
@@ -434,8 +436,8 @@ function create_initial_comment_types(): void {
  *     @type string     $description  A short descriptive summary of what the comment type is.
  *                                    Default empty.
  *     @type bool       $public       Whether the comment type is intended for use publicly either via
- *                                    the admin interface or by front-end users. Core does not
- *                                    currently act on this argument. Default true.
+ *                                    the admin interface or by front-end users. Core only uses this
+ *                                    for the default value of $show_in_rest. Default true.
  *     @type bool       $internal     Whether the comment type is for internal use only. Internal
  *                                    types are added to the {@see 'default_excluded_comment_types'}
  *                                    list. Default false.
@@ -456,6 +458,7 @@ function create_initial_comment_types(): void {
  *     label?:       string,
  *     labels?:      string[],
  *     description?: string,
+ *     public?:      bool,
  *     internal?:    bool,
  *     _builtin?:    bool,
  *     ...

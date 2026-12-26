@@ -20,6 +20,7 @@
  *     label?:       string,
  *     labels?:      string[],
  *     description?: string,
+ *     public?:      bool,
  *     internal?:    bool,
  *     _builtin?:    bool,
  *     ...
@@ -70,6 +71,17 @@ final class WP_Comment_Type {
 	 * @since 7.3.0
 	 */
 	public string $description = '';
+
+	/**
+	 * Whether a comment type is intended for use publicly either via the admin interface or by front-end users.
+	 *
+	 * Core only uses this for the default value of $show_in_rest.
+	 *
+	 * Default true.
+	 *
+	 * @since 7.3.0
+	 */
+	public bool $public = true;
 
 	/**
 	 * Whether the comment type is for internal use only.

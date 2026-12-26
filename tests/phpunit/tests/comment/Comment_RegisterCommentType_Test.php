@@ -36,6 +36,7 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 		$this->assertSame( 'foo', $cobj->name );
 
 		// Test some defaults.
+		$this->assertTrue( $cobj->public );
 		$this->assertFalse( $cobj->internal );
 		$this->assertFalse( $cobj->_builtin );
 	}
@@ -171,10 +172,11 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 	 *
 	 * @covers ::create_initial_comment_types
 	 */
-	public function test_built_in_note_type_is_internal(): void {
+	public function test_built_in_note_type_is_internal_and_non_public(): void {
 		$note = $this->get_registered_comment_type( 'note' );
 
 		$this->assertTrue( $note->internal );
+		$this->assertFalse( $note->public );
 	}
 
 	/**
@@ -182,10 +184,11 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 	 *
 	 * @covers ::create_initial_comment_types
 	 */
-	public function test_built_in_reaction_type_is_internal(): void {
+	public function test_built_in_reaction_type_is_internal_and_non_public(): void {
 		$reaction = $this->get_registered_comment_type( 'reaction' );
 
 		$this->assertTrue( $reaction->internal );
+		$this->assertFalse( $reaction->public );
 		$this->assertTrue( $reaction->_builtin );
 		$this->assertSame( 'Reactions', $reaction->label );
 		$this->assertSame( 'Reaction', $reaction->labels->singular_name );
@@ -260,6 +263,22 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 		$this->assertContains( 'reaction', $internal );
 		$this->assertNotContains( 'bar', $internal );
 		$this->assertNotContains( 'comment', $internal );
+	}
+
+	/**
+	 * @ticket 66731
+	 *
+	 * @covers ::get_comment_types
+	 */
+	public function test_get_comment_types_filtered_by_public(): void {
+		register_comment_type( 'foo', array( 'public' => false ) );
+
+		$public = get_comment_types( array( 'public' => true ) );
+
+		$this->assertContains( 'comment', $public );
+		$this->assertNotContains( 'foo', $public );
+		$this->assertNotContains( 'note', $public );
+		$this->assertNotContains( 'reaction', $public );
 	}
 
 	/**
