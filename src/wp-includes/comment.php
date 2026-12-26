@@ -429,35 +429,38 @@ function create_initial_comment_types(): void {
  * @param array  $args {
  *     Optional. Array of arguments for registering a comment type. Default empty array.
  *
- *     @type string        $label           Name of the comment type. Usually plural.
- *                                          Default is the value of $labels['name'].
- *     @type string[]      $labels          An array of labels for this comment type. If not set, the
- *                                          default comment labels are used. See
- *                                          get_comment_type_labels() for a full list of supported
- *                                          labels.
- *     @type string        $description     A short descriptive summary of what the comment type is.
- *                                          Default empty.
- *     @type bool          $public          Whether the comment type is intended for use publicly
- *                                          either via the admin interface or by front-end users.
- *                                          Core does not currently act on this argument.
- *                                          Default true.
- *     @type bool          $internal        Whether the comment type is for internal use only.
- *                                          Internal types are added to the
- *                                          {@see 'default_excluded_comment_types'} list.
- *                                          Default false.
- *     @type string|array  $capability_type The base used to build the edit, delete, and moderate
- *                                          capabilities. May be an array of singular and plural
- *                                          bases, e.g. array( 'story', 'stories' ). Default 'comment'.
- *     @type string[]      $capabilities    Capabilities for this comment type, overriding those built
- *                                          from $capability_type. map_meta_cap() enforces them for
- *                                          the `edit_comment`, `delete_comment`, and `moderate_comment`
- *                                          meta capabilities, which wp-admin, the REST API, and
- *                                          XML-RPC check for status changes and deletion.
- *                                          See get_comment_type_capabilities().
- *     @type bool          $_builtin        For internal core use only. Marks the type as native to
- *                                          WordPress, which blocks it from being re-registered or
- *                                          unregistered. Cannot be changed by the
- *                                          {@see 'register_comment_type_args'} filters. Default false.
+ *     @type string        $label              Name of the comment type. Usually plural.
+ *                                             Default is the value of $labels['name'].
+ *     @type string[]      $labels             An array of labels for this comment type. If not set, the
+ *                                             default comment labels are used. See
+ *                                             get_comment_type_labels() for a full list of supported
+ *                                             labels.
+ *     @type string        $description        A short descriptive summary of what the comment type is.
+ *                                             Default empty.
+ *     @type bool          $public             Whether the comment type is intended for use publicly
+ *                                             either via the admin interface or by front-end users.
+ *                                             Core does not currently act on this argument.
+ *                                             Default true.
+ *     @type bool          $internal           Whether the comment type is for internal use only.
+ *                                             Internal types are added to the
+ *                                             {@see 'default_excluded_comment_types'} list.
+ *                                             Default false.
+ *     @type string|array  $capability_type    The base used to build the edit, delete, and moderate
+ *                                             capabilities. May be an array of singular and plural
+ *                                             bases, e.g. array( 'story', 'stories' ). Default 'comment'.
+ *     @type string[]      $capabilities       Capabilities for this comment type, overriding those built
+ *                                             from $capability_type. map_meta_cap() enforces them for
+ *                                             the `edit_comment`, `delete_comment`, and `moderate_comment`
+ *                                             meta capabilities, which wp-admin, the REST API, and
+ *                                             XML-RPC check for status changes and deletion.
+ *                                             See get_comment_type_capabilities().
+ *     @type bool          $requires_edit_post Whether actions gated by the type's own capabilities also
+ *                                             require edit access to the parent post. Has no effect on
+ *                                             actions that use the default capabilities. Default false.
+ *     @type bool          $_builtin           For internal core use only. Marks the type as native to
+ *                                             WordPress, which blocks it from being re-registered or
+ *                                             unregistered. Cannot be changed by the
+ *                                             {@see 'register_comment_type_args'} filters. Default false.
  * }
  * @return WP_Comment_Type|WP_Error The registered comment type object on success,
  *                                  WP_Error object on failure.
@@ -471,6 +474,7 @@ function create_initial_comment_types(): void {
  *     internal?:    bool,
  *     capability_type?: string|string[],
  *     capabilities?: array<string, string>,
+ *     requires_edit_post?: bool,
  *     _builtin?:    bool,
  *     ...
  * } $args

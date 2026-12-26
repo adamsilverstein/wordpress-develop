@@ -839,4 +839,100 @@ class Tests_Comment_CommentCapabilities extends WP_UnitTestCase {
 		$this->assertTrue( _comment_type_uses_own_capabilities( $comment_type, 'edit' ) );
 		$this->assertTrue( _comment_type_uses_own_capabilities( $comment_type, 'delete' ) );
 	}
+
+	/**
+	 * A type can require edit access to the parent post on top of its own primitives.
+	 *
+	 * @ticket 66734
+	 *
+	 * @dataProvider data_own_capability_actions
+	 *
+	 * @param string $meta_cap  Meta capability to check.
+	 * @param string $primitive Primitive that the type maps it to.
+	 */
+	public function test_requires_edit_post_adds_the_parent_post_check( string $meta_cap, string $primitive ): void {
+		register_comment_type(
+			'review',
+			array(
+				'capability_type'    => 'review',
+				'requires_edit_post' => true,
+			)
+		);
+
+		$review_id = $this->make_comment( 'review' );
+
+		$type_only = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$type_only->add_cap( $primitive );
+
+		$both = self::factory()->user->create_and_get( array( 'role' => 'editor' ) );
+		$both->add_cap( $primitive );
+
+		$post_only = self::factory()->user->create( array( 'role' => 'editor' ) );
+
+		$this->assertFalse( user_can( $type_only->ID, $meta_cap, $review_id ), 'The primitive alone should not be enough.' );
+		$this->assertFalse( user_can( $post_only, $meta_cap, $review_id ), 'Edit access to the post alone should not be enough.' );
+		$this->assertTrue( user_can( $both->ID, $meta_cap, $review_id ), 'The primitive and edit access to the post should be enough.' );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public function data_own_capability_actions(): array {
+		return array(
+			'edit'     => array( 'edit_comment', 'edit_others_reviews' ),
+			'delete'   => array( 'delete_comment', 'delete_others_reviews' ),
+			'moderate' => array( 'moderate_comment', 'moderate_reviews' ),
+		);
+	}
+
+	/**
+	 * Without a parent post, the check falls back to `edit_posts`, never to the global post.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_requires_edit_post_falls_back_to_edit_posts_for_orphans(): void {
+		register_comment_type(
+			'review',
+			array(
+				'capability_type'    => 'review',
+				'requires_edit_post' => true,
+			)
+		);
+
+		$orphan_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID' => 0,
+				'comment_type'    => 'review',
+			)
+		);
+
+		$GLOBALS['post'] = get_post( self::$post_id );
+
+		$this->assertSame(
+			array( 'moderate_reviews', 'edit_posts' ),
+			map_meta_cap( 'moderate_comment', self::$subscriber_id, $orphan_id )
+		);
+	}
+
+	/**
+	 * Actions left on the default model are not changed by the argument.
+	 *
+	 * @ticket 66734
+	 */
+	public function test_requires_edit_post_does_not_change_default_model_actions(): void {
+		register_comment_type( 'annotation', array( 'requires_edit_post' => true ) );
+
+		$annotation_id = $this->make_comment( 'annotation' );
+		$comment_id    = $this->make_comment();
+
+		foreach ( array( 'edit_comment', 'delete_comment', 'moderate_comment' ) as $meta_cap ) {
+			$this->assertSame(
+				map_meta_cap( $meta_cap, self::$subscriber_id, $comment_id ),
+				map_meta_cap( $meta_cap, self::$subscriber_id, $annotation_id ),
+				"The argument should not change {$meta_cap} on the default model."
+			);
+		}
+	}
 }
