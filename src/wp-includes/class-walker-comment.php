@@ -282,7 +282,7 @@ class Walker_Comment extends Walker {
 			&& ! $comment_type_object->_builtin
 			&& isset( $comment_type_object->labels->singular_name )
 			&& is_string( $comment_type_object->labels->singular_name )
-			&& $default_labels['singular_name'][0] !== $comment_type_object->labels->singular_name
+			&& $default_labels['singular_name'] !== $comment_type_object->labels->singular_name
 		) {
 			/* translators: %s: Singular name of a registered comment type, e.g. "Webmention". */
 			$label = sprintf( _x( '%s:', 'comment type label' ), esc_html( $comment_type_object->labels->singular_name ) );
