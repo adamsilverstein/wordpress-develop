@@ -6168,19 +6168,19 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 	 * @ticket 66733
 	 * @covers WP_Comment_Query::get_comment_ids
 	 */
-	public function test_query_type_pings_includes_internal_ping_types(): void {
+	public function test_query_type_pings_includes_ping_types_excluded_by_default(): void {
 		register_comment_type(
 			'webmention',
 			array(
-				'internal' => true,
-				'is_ping'  => true,
+				'exclude_by_default' => true,
+				'is_ping'            => true,
 			)
 		);
 
 		$webmention = self::factory()->comment->create( array( 'comment_type' => 'webmention' ) );
 		$query      = new WP_Comment_Query();
 
-		$this->assertNotContains( $webmention, $query->query( array( 'fields' => 'ids' ) ), 'A default query should exclude the internal type.' );
+		$this->assertNotContains( $webmention, $query->query( array( 'fields' => 'ids' ) ), 'A default query should exclude the ping type.' );
 		$this->assertContains(
 			$webmention,
 			$query->query(
@@ -6189,7 +6189,7 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 					'fields' => 'ids',
 				)
 			),
-			'Requesting the pings alias should return the internal ping type.'
+			'Requesting the pings alias should return the excluded ping type.'
 		);
 		$this->assertNotContains(
 			$webmention,
