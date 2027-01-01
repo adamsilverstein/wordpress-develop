@@ -55,6 +55,19 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpDeleteComment_Test extends WP_XMLRPC_UnitTestCa
 	}
 
 	/**
+	 * Gets a comment, failing the test if it is missing.
+	 *
+	 * @param int $comment_id Comment to look up.
+	 * @return WP_Comment The comment.
+	 */
+	private function get_existing_comment( int $comment_id ): WP_Comment {
+		$comment = get_comment( $comment_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+
+		return $comment;
+	}
+
+	/**
 	 * Being able to edit a comment of an independent type does not allow deleting it.
 	 *
 	 * @ticket 66734
@@ -67,7 +80,7 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpDeleteComment_Test extends WP_XMLRPC_UnitTestCa
 
 		$this->assertIXRError( $result );
 		$this->assertSame( 403, $result->code );
-		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '1', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -81,7 +94,7 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpDeleteComment_Test extends WP_XMLRPC_UnitTestCa
 
 		$this->assertNotIXRError( $result );
 		$this->assertTrue( $result );
-		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( 'trash', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -125,7 +138,7 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpDeleteComment_Test extends WP_XMLRPC_UnitTestCa
 
 		$this->assertIXRError( $result );
 		$this->assertSame( 403, $result->code );
-		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '1', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**

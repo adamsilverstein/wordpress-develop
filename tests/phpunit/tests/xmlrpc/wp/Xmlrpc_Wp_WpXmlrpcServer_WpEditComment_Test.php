@@ -195,6 +195,19 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 	}
 
 	/**
+	 * Gets a comment, failing the test if it is missing.
+	 *
+	 * @param int $comment_id Comment to look up.
+	 * @return WP_Comment The comment.
+	 */
+	private function get_existing_comment( int $comment_id ): WP_Comment {
+		$comment = get_comment( $comment_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+
+		return $comment;
+	}
+
+	/**
 	 * Editing your own comment of an independent type does not allow moderating it.
 	 *
 	 * @ticket 66734
@@ -207,7 +220,7 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 
 		$this->assertIXRError( $result );
 		$this->assertSame( 403, $result->code );
-		$this->assertSame( '0', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '0', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -233,7 +246,7 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 		);
 
 		$this->assertNotIXRError( $result );
-		$this->assertSame( 'Edited review.', get_comment( $comment_id )->comment_content );
+		$this->assertSame( 'Edited review.', $this->get_existing_comment( $comment_id )->comment_content );
 	}
 
 	/**
@@ -246,7 +259,7 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 		$result = $this->myxmlrpcserver->wp_editComment( array( 1, 'reviewer', 'reviewer', $comment_id, array( 'status' => 'approve' ) ) );
 
 		$this->assertNotIXRError( $result );
-		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '1', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -262,7 +275,7 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 
 		$this->assertIXRError( $result );
 		$this->assertSame( 403, $result->code );
-		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '1', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -275,7 +288,7 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 		$result = $this->myxmlrpcserver->wp_editComment( array( 1, 'reviewer', 'reviewer', $comment_id, array( 'status' => 'trash' ) ) );
 
 		$this->assertNotIXRError( $result );
-		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( 'trash', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -295,7 +308,7 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 
 		$this->assertIXRError( $result );
 		$this->assertSame( 403, $result->code );
-		$this->assertSame( '0', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '0', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -331,7 +344,7 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 
 		$this->assertIXRError( $result );
 		$this->assertSame( 403, $result->code );
-		$this->assertSame( '0', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '0', $this->get_existing_comment( $comment_id )->comment_approved );
 
 		// The failed call left the author as the current user.
 		wp_get_current_user()->add_cap( 'moderate_flags' );
@@ -339,7 +352,7 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 		$result = $this->myxmlrpcserver->wp_editComment( array( 1, 'author', 'author', $comment_id, array( 'status' => 'approve' ) ) );
 
 		$this->assertNotIXRError( $result );
-		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '1', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -359,6 +372,6 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpEditComment_Test extends WP_XMLRPC_UnitTestCase
 		$result = $this->myxmlrpcserver->wp_editComment( array( 1, 'author', 'author', $comment_id, array( 'status' => 'approve' ) ) );
 
 		$this->assertNotIXRError( $result );
-		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '1', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 }
