@@ -223,7 +223,8 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpDeleteComment_Test extends WP_XMLRPC_UnitTestCa
 	 * @ticket 66734
 	 */
 	public function test_post_author_cannot_delete_another_users_reaction(): void {
-		$author_id   = $this->make_user_by_role( 'author' );
+		$author_id = $this->make_user_by_role( 'author' );
+		$this->assertIsInt( $author_id );
 		$editor_id   = self::factory()->user->create( array( 'role' => 'editor' ) );
 		$reaction_id = $this->make_reaction( $author_id, $editor_id );
 
@@ -231,14 +232,15 @@ class Xmlrpc_Wp_WpXmlrpcServer_WpDeleteComment_Test extends WP_XMLRPC_UnitTestCa
 
 		$this->assertIXRError( $result );
 		$this->assertSame( 403, $result->code );
-		$this->assertSame( '1', get_comment( $reaction_id )->comment_approved );
+		$this->assertSame( '1', $this->get_existing_comment( $reaction_id )->comment_approved );
 	}
 
 	/**
 	 * @ticket 66734
 	 */
 	public function test_reactor_can_delete_own_reaction(): void {
-		$author_id   = $this->make_user_by_role( 'author' );
+		$author_id = $this->make_user_by_role( 'author' );
+		$this->assertIsInt( $author_id );
 		$reaction_id = $this->make_reaction( $author_id, $author_id );
 
 		$result = $this->myxmlrpcserver->wp_deleteComment( array( 1, 'author', 'author', $reaction_id ) );
