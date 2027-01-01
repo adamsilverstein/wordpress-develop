@@ -107,7 +107,7 @@ switch ( $action ) {
 			die();
 		}
 
-		if ( ! current_user_can( 'edit_comment', $comment->comment_ID ) ) {
+		if ( ! _wp_current_user_can_manage_comment( $comment, $action ) ) {
 			wp_redirect( admin_url( 'edit-comments.php?error=2' ) );
 			die();
 		}
@@ -292,7 +292,8 @@ switch ( $action ) {
 		if ( ! $comment ) {
 			comment_footer_die( __( 'Invalid comment ID.' ) . sprintf( ' <a href="%s">' . __( 'Go back' ) . '</a>.', 'edit-comments.php' ) );
 		}
-		if ( ! current_user_can( 'edit_comment', $comment->comment_ID ) ) {
+		// Strip the 'comment' suffix: 'approvecomment' becomes 'approve'.
+		if ( ! _wp_current_user_can_manage_comment( $comment, substr( $action, 0, -7 ) ) ) {
 			comment_footer_die( __( 'Sorry, you are not allowed to edit comments on this post.' ) );
 		}
 
