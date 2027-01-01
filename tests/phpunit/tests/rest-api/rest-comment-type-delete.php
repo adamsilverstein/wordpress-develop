@@ -72,7 +72,8 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		self::$review_moderator_id = self::create_user_with_cap( $factory, 'moderate_reviews' );
 
 		self::$review_moderator_deleter_id = self::create_user_with_cap( $factory, 'moderate_reviews' );
-		get_userdata( self::$review_moderator_deleter_id )->add_cap( 'delete_others_reviews' );
+		$moderator_deleter                 = new WP_User( self::$review_moderator_deleter_id );
+		$moderator_deleter->add_cap( 'delete_others_reviews' );
 	}
 
 	/**
@@ -125,6 +126,34 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		$request->set_param( 'force', true );
 
 		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * Gets a comment, failing the test if it is missing.
+	 *
+	 * @param int $comment_id Comment to look up.
+	 * @return WP_Comment The comment.
+	 */
+	private function get_existing_comment( int $comment_id ): WP_Comment {
+		$comment = get_comment( $comment_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+
+		return $comment;
+	}
+
+	/**
+	 * Gets the deleted comment from a force-delete response.
+	 *
+	 * @param WP_REST_Response $response Delete response.
+	 * @return array<mixed> The comment as it was before the deletion.
+	 */
+	private function get_previous( WP_REST_Response $response ): array {
+		$data = $response->get_data();
+		$this->assertIsArray( $data );
+		$this->assertArrayHasKey( 'previous', $data );
+		$this->assertIsArray( $data['previous'] );
+
+		return $data['previous'];
 	}
 
 	/**
@@ -201,7 +230,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_delete( $comment_id ), 403 );
 		$this->assertErrorResponse( 'rest_cannot_delete', rest_get_server()->dispatch( new WP_REST_Request( 'DELETE', '/wp/v2/comments/' . $comment_id ) ), 403 );
 		$this->assertErrorResponse( 'rest_cannot_delete', $this->dispatch_status_update( $comment_id, 'trash' ), 403 );
-		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '1', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -294,7 +323,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		$response   = $this->dispatch_status_update( $comment_id, 'trash' );
 
 		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
-		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '1', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -310,7 +339,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		$response   = $this->dispatch_status_update( $comment_id, 'trash' );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( 'trash', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -338,7 +367,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		$response   = $this->dispatch_status_update( $comment_id, 'trash' );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( 'trash', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -406,7 +435,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 			),
 			$response->get_data()
 		);
-		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( 'trash', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -418,12 +447,13 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		wp_set_current_user( self::$review_deleter_id );
 
 		$response = $this->dispatch_delete( $this->make_comment( 'review', self::$author_id ) );
-		$previous = $response->get_data()['previous'];
+		$previous = $this->get_previous( $response );
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertArrayHasKey( 'author_name', $previous );
 		$this->assertArrayNotHasKey( 'author_email', $previous );
 		$this->assertArrayNotHasKey( 'author_ip', $previous );
+		$this->assertIsArray( $previous['content'] );
 		$this->assertArrayNotHasKey( 'raw', $previous['content'] );
 	}
 
@@ -436,10 +466,11 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		wp_set_current_user( self::$author_id );
 
 		$response = $this->dispatch_delete( $this->make_comment( 'comment' ) );
-		$previous = $response->get_data()['previous'];
+		$previous = $this->get_previous( $response );
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertArrayHasKey( 'author_email', $previous );
+		$this->assertIsArray( $previous['content'] );
 		$this->assertArrayHasKey( 'raw', $previous['content'] );
 	}
 
@@ -450,7 +481,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		wp_set_current_user( self::$review_moderator_deleter_id );
 
 		$response = $this->dispatch_delete( $this->make_held_review() );
-		$previous = $response->get_data()['previous'];
+		$previous = $this->get_previous( $response );
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( 'secret@example.org', $previous['author_email'] );
@@ -494,7 +525,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		$response   = rest_get_server()->dispatch( new WP_REST_Request( 'DELETE', '/wp/v2/comments/' . $comment_id ) );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( 'trash', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -507,7 +538,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		$response   = rest_get_server()->dispatch( new WP_REST_Request( 'DELETE', '/wp/v2/comments/' . $comment_id ) );
 
 		$this->assertErrorResponse( 'rest_cannot_delete', $response, 403 );
-		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+		$this->assertSame( '1', $this->get_existing_comment( $comment_id )->comment_approved );
 	}
 
 	/**
@@ -604,7 +635,9 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 	 * @param string $user Name of the static property holding the user ID.
 	 */
 	public function test_review_cannot_be_deleted_on_unreadable_post( string $user ): void {
-		wp_set_current_user( self::${$user} );
+		$user_id = self::${$user};
+		$this->assertIsInt( $user_id );
+		wp_set_current_user( $user_id );
 
 		$comment_id = $this->make_held_review( 'private' );
 
@@ -689,7 +722,7 @@ class Tests_REST_Comment_Type_Delete extends WP_Test_REST_TestCase {
 		$request->set_param( 'context', 'edit' );
 
 		$controller = new WP_REST_Comments_Controller();
-		$response   = $controller->prepare_item_for_response( get_comment( $this->make_held_review( $post_status ) ), $request );
+		$response   = $controller->prepare_item_for_response( $this->get_existing_comment( $this->make_held_review( $post_status ) ), $request );
 
 		$this->assertSame( $advertised, array_key_exists( 'https://api.w.org/action-trash', $response->get_links() ) );
 	}
