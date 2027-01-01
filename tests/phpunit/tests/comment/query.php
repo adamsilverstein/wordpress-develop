@@ -715,7 +715,7 @@ class Tests_Comment_Query extends WP_UnitTestCase {
 		);
 		$this->assertSame(
 			array( $child ),
-			array_values( array_map( 'intval', wp_list_pluck( $after[ $pingback ]->get_children(), 'comment_ID' ) ) ),
+			array_values( array_map( static fn( WP_Comment $comment ): int => (int) $comment->comment_ID, $after[ $pingback ]->get_children() ) ),
 			'After registration the child should not be hidden by a stale descendant cache.'
 		);
 	}

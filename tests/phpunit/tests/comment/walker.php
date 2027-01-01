@@ -558,7 +558,7 @@ class Tests_Comment_Walker extends WP_UnitTestCase {
 			'webmention',
 			array(
 				'is_ping'         => true,
-				'render_callback' => static function ( $comment ) {
+				'render_callback' => static function ( WP_Comment $comment ): void {
 					echo '<li class="webmention">' . esc_html( $comment->comment_content );
 				},
 			)
