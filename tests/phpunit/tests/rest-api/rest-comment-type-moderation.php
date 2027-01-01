@@ -133,6 +133,32 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		return rest_get_server()->dispatch( $request );
 	}
 
+	/**
+	 * Gets the comment IDs in a collection response.
+	 *
+	 * @param WP_REST_Response $response Collection response.
+	 * @return array<mixed> The comment IDs.
+	 */
+	private function get_response_ids( WP_REST_Response $response ): array {
+		$data = $response->get_data();
+		$this->assertIsArray( $data );
+
+		return wp_list_pluck( $data, 'id' );
+	}
+
+	/**
+	 * Gets the stored parent of a comment, failing the test if the comment is missing.
+	 *
+	 * @param int $comment_id Comment to look up.
+	 * @return string The parent comment ID, as a numeric string.
+	 */
+	private function get_comment_parent_id( int $comment_id ): string {
+		$comment = get_comment( $comment_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+
+		return $comment->comment_parent;
+	}
+
 	/*
 	 * Independent capability model.
 	 */
@@ -902,8 +928,8 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$comments = rest_get_server()->dispatch( $request );
 
 		$this->assertSame( 200, $reviews->get_status() );
-		$this->assertNotContains( $review_id, wp_list_pluck( $reviews->get_data(), 'id' ), 'The review must not be returned in edit context.' );
-		$this->assertContains( $comment_id, wp_list_pluck( $comments->get_data(), 'id' ), 'Default comments must still be returned.' );
+		$this->assertNotContains( $review_id, $this->get_response_ids( $reviews ), 'The review must not be returned in edit context.' );
+		$this->assertContains( $comment_id, $this->get_response_ids( $comments ), 'Default comments must still be returned.' );
 	}
 
 	/**
@@ -944,7 +970,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$response = rest_get_server()->dispatch( $request );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertContains( $review_id, wp_list_pluck( $response->get_data(), 'id' ) );
+		$this->assertContains( $review_id, $this->get_response_ids( $response ) );
 	}
 
 	/**
@@ -993,7 +1019,8 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$private_id = $this->make_comment( 'review', $this->make_private_post() );
 		$public_id  = $this->make_comment( 'review' );
 		$user_id    = $this->make_user_with_cap( 'edit_others_reviews' );
-		get_userdata( $user_id )->add_cap( 'edit_posts' );
+		$user       = new WP_User( $user_id );
+		$user->add_cap( 'edit_posts' );
 		wp_set_current_user( $user_id );
 
 		$request = new WP_REST_Request( 'GET', '/wp/v2/comments' );
@@ -1002,7 +1029,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$response = rest_get_server()->dispatch( $request );
 
 		$this->assertSame( 200, $response->get_status() );
-		$ids = wp_list_pluck( $response->get_data(), 'id' );
+		$ids = $this->get_response_ids( $response );
 		$this->assertNotContains( $private_id, $ids, 'Reviews on private posts must not be returned.' );
 		$this->assertContains( $public_id, $ids, 'Reviews on public posts must still be returned.' );
 	}
@@ -1048,7 +1075,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$response = $this->dispatch_reparent( $comment_id, $parent_id );
 
 		$this->assertErrorResponse( 'rest_comment_invalid_parent', $response, 400 );
-		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
+		$this->assertSame( '0', $this->get_comment_parent_id( $comment_id ) );
 	}
 
 	/**
@@ -1087,7 +1114,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$response = $this->dispatch_reparent( $comment_id, $parent_id );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( (string) $parent_id, get_comment( $comment_id )->comment_parent );
+		$this->assertSame( (string) $parent_id, $this->get_comment_parent_id( $comment_id ) );
 	}
 
 	/**
@@ -1108,7 +1135,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$response = $this->dispatch_reparent( $comment_id, 0 );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
+		$this->assertSame( '0', $this->get_comment_parent_id( $comment_id ) );
 	}
 
 	/**
@@ -1129,7 +1156,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$response = $this->dispatch_reparent( $comment_id, $parent_id );
 
 		$this->assertErrorResponse( 'rest_comment_invalid_parent', $response, 400 );
-		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
+		$this->assertSame( '0', $this->get_comment_parent_id( $comment_id ) );
 	}
 
 	/**
@@ -1162,7 +1189,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$response = $this->dispatch_reparent( $comment_id, $parent_id );
 
 		$this->assertErrorResponse( 'rest_comment_invalid_parent', $response, 400 );
-		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
+		$this->assertSame( '0', $this->get_comment_parent_id( $comment_id ) );
 	}
 
 	/**
@@ -1206,7 +1233,7 @@ class Tests_REST_Comment_Type_Moderation extends WP_Test_REST_TestCase {
 		$response = $this->dispatch_reparent( $comment_id, $nested_id );
 
 		$this->assertErrorResponse( 'rest_comment_invalid_parent', $response, 400 );
-		$this->assertSame( '0', get_comment( $comment_id )->comment_parent );
+		$this->assertSame( '0', $this->get_comment_parent_id( $comment_id ) );
 	}
 
 	/**
