@@ -508,16 +508,19 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return $comment;
 		}
 
-		$is_note = in_array( $comment->comment_type, array( 'note', 'reaction' ), true );
-		if (
-			! empty( $request['context'] ) && 'edit' === $request['context'] &&
-			! ( $is_note ? current_user_can( 'edit_comment', $comment->comment_ID ) : $this->check_edit_context_permission( $comment ) )
-		) {
-			return new WP_Error(
-				'rest_forbidden_context',
-				__( 'Sorry, you are not allowed to edit comments.' ),
-				array( 'status' => rest_authorization_required_code() )
-			);
+		if ( ! empty( $request['context'] ) && 'edit' === $request['context'] ) {
+			// Notes and reactions are readable by anyone who can edit their post, other types by their moderators or editors.
+			$can_edit_context = in_array( $comment->comment_type, array( 'note', 'reaction' ), true )
+				? $this->check_note_post_permission( $comment )
+				: $this->check_edit_context_permission( $comment );
+
+			if ( ! $can_edit_context ) {
+				return new WP_Error(
+					'rest_forbidden_context',
+					__( 'Sorry, you are not allowed to edit comments.' ),
+					array( 'status' => rest_authorization_required_code() )
+				);
+			}
 		}
 
 		$post = get_post( $comment->comment_post_ID );
@@ -1201,7 +1204,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			);
 		}
 
-		if ( ! $this->check_edit_permission( $comment ) ) {
+		if ( ! $this->check_edit_permission( $comment ) && ! $this->is_note_resolution_request( $comment, $request ) ) {
 			return new WP_Error(
 				'rest_cannot_edit',
 				__( 'Sorry, you are not allowed to edit this comment.' ),
@@ -1373,7 +1376,15 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			unset( $request['author'] );
 		}
 
-		$prepared_args = $this->prepare_item_for_database( $request );
+		/*
+		 * A user who resolves or reopens a note they cannot edit only writes its
+		 * status. Going through prepare_item_for_database() and wp_update_comment()
+		 * would overwrite the note's IP address and user agent with the
+		 * requester's and re-filter its content with the requester's kses rules.
+		 * Users who can edit the note keep the regular path and its hooks.
+		 */
+		$is_resolution = ! $this->check_edit_permission( $comment ) && $this->is_note_resolution_request( $comment, $request );
+		$prepared_args = $is_resolution ? array() : $this->prepare_item_for_database( $request );
 
 		if ( is_wp_error( $prepared_args ) ) {
 			return $prepared_args;
@@ -1391,7 +1402,18 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			}
 		}
 
-		if ( empty( $prepared_args ) && isset( $request['status'] ) ) {
+		if ( $is_resolution ) {
+			$approved = in_array( $request['status'], array( 'approved', 'approve', '1' ), true ) ? '1' : '0';
+
+			// Re-sending the current status is a no-op, not a failure.
+			if ( $approved !== $comment->comment_approved && true !== wp_set_comment_status( $comment, '1' === $approved ? 'approve' : 'hold' ) ) {
+				return new WP_Error(
+					'rest_comment_failed_edit',
+					__( 'Updating comment status failed.' ),
+					array( 'status' => 500 )
+				);
+			}
+		} elseif ( empty( $prepared_args ) && isset( $request['status'] ) ) {
 			// Only the comment status is being changed.
 			$change = $this->handle_status_param( $request['status'], $id );
 
@@ -1497,8 +1519,6 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			);
 		}
 
-		$type = strtolower( $comment->comment_type );
-
 		if ( $this->has_comment_type_capabilities( $comment ) && ! $this->can_read_comment_post( $comment, $request ) ) {
 			return new WP_Error(
 				'rest_cannot_delete',
@@ -1507,16 +1527,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			);
 		}
 
-		if ( 'reaction' === $type ) {
-			// A reaction speaks for its author, so only they can remove it.
-			if ( get_current_user_id() !== (int) $comment->user_id ) {
-				return new WP_Error(
-					'rest_cannot_delete',
-					__( 'Sorry, you can only remove your own reactions.' ),
-					array( 'status' => rest_authorization_required_code() )
-				);
-			}
-
+		if ( 'reaction' === strtolower( $comment->comment_type ) ) {
 			// Reactions on a resolved thread are frozen, like adding new ones.
 			$note = get_comment( $comment->comment_parent );
 			if ( $note instanceof WP_Comment && $this->is_thread_resolved( $note ) ) {
@@ -2637,6 +2648,11 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return true;
 		}
 
+		// Reading a note takes edit access to its post, not permission to change the note.
+		if ( in_array( $comment->comment_type, array( 'note', 'reaction' ), true ) ) {
+			return $this->check_note_post_permission( $comment );
+		}
+
 		/*
 		 * A type's own capabilities do not consult the post, so they only reach
 		 * comments on posts the user can read. Moderating the type then grants
@@ -2707,7 +2723,7 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 			return false;
 		}
 
-		// Notes and their reactions are editorial content, which moderators have no say over.
+		// Notes and reactions use only their own delete capabilities, which also require editing the post.
 		if ( in_array( strtolower( $comment->comment_type ), array( 'note', 'reaction' ), true ) ) {
 			return current_user_can( 'delete_comment', $comment->comment_ID );
 		}
@@ -2719,6 +2735,64 @@ class WP_REST_Comments_Controller extends WP_REST_Controller {
 		}
 
 		return current_user_can( 'delete_comment', $comment->comment_ID );
+	}
+
+	/**
+	 * Checks if the current user can edit the post a note or reaction sits on.
+	 *
+	 * This is what reading a note takes. Changing one goes through the
+	 * `edit_comment` and `delete_comment` meta capabilities, which also require
+	 * it. Mention emails use the same rule, see _wp_user_can_edit_note_post().
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment $comment Note or reaction comment object.
+	 * @return bool Whether the current user can edit the comment's post.
+	 */
+	protected function check_note_post_permission( WP_Comment $comment ): bool {
+		return _wp_user_can_edit_note_post( get_current_user_id(), $comment );
+	}
+
+	/**
+	 * Checks if a request only resolves or reopens a note the current user may act on.
+	 *
+	 * Anyone who can edit the post can resolve or reopen a thread on it, even
+	 * when the note itself belongs to somebody else. The request may carry
+	 * nothing but the status and parameters that shape the response or carry
+	 * the request, and only an open or resolved thread qualifies: not a reply,
+	 * and not a trashed or spammed note.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment      $comment Comment object.
+	 * @param WP_REST_Request $request Full details about the request.
+	 * @return bool Whether the request is a permitted resolve or reopen.
+	 */
+	protected function is_note_resolution_request( WP_Comment $comment, WP_REST_Request $request ): bool {
+		if (
+			'note' !== $comment->comment_type ||
+			0 !== (int) $comment->comment_parent ||
+			! in_array( $comment->comment_approved, array( '0', '1' ), true )
+		) {
+			return false;
+		}
+
+		if ( ! in_array( $request['status'], array( 'approved', 'approve', '1', 'hold', '0' ), true ) ) {
+			return false;
+		}
+
+		/*
+		 * An allow-list, so fields and parameters outside the schema cannot ride
+		 * along. Plain permalinks send `rest_route` in the query string, and
+		 * cookie authentication may send `_wpnonce` there.
+		 */
+		$allowed = array( 'id', 'status', 'context', '_locale', '_fields', '_embed', '_envelope', '_method', 'rest_route', '_wpnonce' );
+
+		if ( array_diff( array_keys( $request->get_params() ), $allowed ) ) {
+			return false;
+		}
+
+		return $this->check_note_post_permission( $comment );
 	}
 
 	/**
