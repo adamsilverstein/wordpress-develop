@@ -1286,6 +1286,55 @@ class wp_xmlrpc_server extends IXR_Server {
 	}
 
 	/**
+	 * Checks whether a comment's type takes any of the given actions out of the default capability model.
+	 *
+	 * Uses the rule of map_meta_cap(), see _comment_type_uses_own_capabilities().
+	 * Notes and reactions are excluded, as in the REST comments controller.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment $comment Comment object.
+	 * @param string[]   $actions Any of 'edit', 'delete' and 'moderate'.
+	 * @return bool Whether the type overrides any of the actions.
+	 */
+	private function comment_type_overrides_actions( WP_Comment $comment, array $actions ): bool {
+		$type = strtolower( $comment->comment_type );
+
+		if ( in_array( $type, array( 'note', 'reaction' ), true ) ) {
+			return false;
+		}
+
+		$comment_type = get_comment_type_object( $type );
+
+		foreach ( $actions as $action ) {
+			if ( _comment_type_uses_own_capabilities( $comment_type, $action ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Checks whether the current user may act on a comment given its post.
+	 *
+	 * A type's own capabilities do not consult the post, so they must not reach a
+	 * comment on a post the user cannot read. Other comments are unaffected.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_Comment $comment Comment object.
+	 * @return bool Whether the comment's post does not stand in the way.
+	 */
+	private function can_reach_comment_post( WP_Comment $comment ): bool {
+		if ( ! $comment->comment_post_ID || ! $this->comment_type_overrides_actions( $comment, array( 'edit', 'delete', 'moderate' ) ) ) {
+			return true;
+		}
+
+		return ! get_post( (int) $comment->comment_post_ID ) || current_user_can( 'read_post', (int) $comment->comment_post_ID );
+	}
+
+	/**
 	 * Prepares user data for return in an XML-RPC object.
 	 *
 	 * @param WP_User $user   The unprepared user object.
@@ -3880,6 +3929,8 @@ class wp_xmlrpc_server extends IXR_Server {
 	 * See wp_delete_comment() for more information on this behavior.
 	 *
 	 * @since 2.7.0
+	 * @since 7.3.0 Gated by the `delete_comment` meta capability, and for a type with
+	 *              its own capabilities by read access to the post.
 	 *
 	 * @param array $args {
 	 *     Method arguments. Note: arguments must be ordered as documented.
@@ -3903,11 +3954,13 @@ class wp_xmlrpc_server extends IXR_Server {
 			return $this->error;
 		}
 
-		if ( ! get_comment( $comment_id ) ) {
+		$comment = get_comment( $comment_id );
+
+		if ( ! $comment ) {
 			return new IXR_Error( 404, __( 'Invalid comment ID.' ) );
 		}
 
-		if ( ! current_user_can( 'edit_comment', $comment_id ) ) {
+		if ( ! current_user_can( 'delete_comment', $comment_id ) || ! $this->can_reach_comment_post( $comment ) ) {
 			return new IXR_Error( 403, __( 'Sorry, you are not allowed to delete this comment.' ) );
 		}
 
@@ -3946,6 +3999,10 @@ class wp_xmlrpc_server extends IXR_Server {
 	 *  - 'status'. Common statuses are 'approve', 'hold', 'spam'. See get_comment_statuses() for more details.
 	 *
 	 * @since 2.7.0
+	 * @since 7.3.0 Trashing requires the `delete_comment` meta capability, and other
+	 *              status changes on a type with its own edit or moderation
+	 *              capabilities `moderate_comment`.
+	 *              A type with its own capabilities also requires read access to the post.
 	 *
 	 * @param array $args {
 	 *     Method arguments. Note: arguments must be ordered as documented.
@@ -3977,7 +4034,7 @@ class wp_xmlrpc_server extends IXR_Server {
 			return new IXR_Error( 404, __( 'Invalid comment ID.' ) );
 		}
 
-		if ( ! current_user_can( 'edit_comment', $comment_id ) ) {
+		if ( ! current_user_can( 'edit_comment', $comment_id ) || ! $this->can_reach_comment_post( $existing_comment ) ) {
 			return new IXR_Error( 403, __( 'Sorry, you are not allowed to moderate or edit this comment.' ) );
 		}
 
@@ -3998,6 +4055,31 @@ class wp_xmlrpc_server extends IXR_Server {
 
 			if ( ! in_array( $content_struct['status'], $statuses, true ) ) {
 				return new IXR_Error( 401, __( 'Invalid comment status.' ) );
+			}
+
+			$current_status = array(
+				'0'     => 'hold',
+				'1'     => 'approve',
+				'spam'  => 'spam',
+				'trash' => 'trash',
+			)[ $existing_comment->comment_approved ] ?? '';
+
+			if ( $content_struct['status'] !== $current_status ) {
+				if ( 'trash' === $content_struct['status'] ) {
+					// Trashing takes the comment down, so it is gated like wp.deleteComment.
+					$can_change_status = current_user_can( 'delete_comment', $comment_id );
+				} else {
+					/*
+					 * Editing implies moderating on the default model. A type with its
+					 * own edit or moderation capabilities needs its moderation primitive.
+					 */
+					$can_change_status = ! $this->comment_type_overrides_actions( $existing_comment, array( 'edit', 'moderate' ) )
+						|| current_user_can( 'moderate_comment', $comment_id );
+				}
+
+				if ( ! $can_change_status ) {
+					return new IXR_Error( 403, __( 'Sorry, you are not allowed to moderate or edit this comment.' ) );
+				}
 			}
 
 			$comment['comment_approved'] = $content_struct['status'];
