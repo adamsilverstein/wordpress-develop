@@ -476,6 +476,7 @@ function create_initial_comment_types(): void {
  *     description?:        string,
  *     exclude_by_default?: bool,
  *     render_callback?:    callable|null,
+ *     is_ping?:            bool,
  *     _builtin?:           bool,
  *     ...
  * } $args
