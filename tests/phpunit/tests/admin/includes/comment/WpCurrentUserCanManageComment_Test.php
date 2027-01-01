@@ -95,7 +95,10 @@ class Admin_Includes_Comment_WpCurrentUserCanManageComment_Test extends WP_UnitT
 			)
 		);
 
-		return get_comment( $comment_id );
+		$comment = get_comment( $comment_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+
+		return $comment;
 	}
 
 	/**

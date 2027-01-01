@@ -378,7 +378,9 @@ class Tests_Ajax_wpAjaxReplytoComment extends WP_Ajax_UnitTestCase {
 	public function test_edit_primitive_cannot_approve_parent_of_independent_type(): void {
 		$parent_id = $this->reply_to_held_review_with_approve_parent( array( 'edit_reviews', 'edit_others_reviews' ) );
 
-		$this->assertSame( '0', get_comment( $parent_id )->comment_approved );
+		$comment = get_comment( $parent_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+		$this->assertSame( '0', $comment->comment_approved );
 	}
 
 	/**
@@ -389,7 +391,9 @@ class Tests_Ajax_wpAjaxReplytoComment extends WP_Ajax_UnitTestCase {
 	public function test_type_moderator_can_approve_parent_of_independent_type(): void {
 		$parent_id = $this->reply_to_held_review_with_approve_parent( array( 'moderate_reviews' ) );
 
-		$this->assertSame( '1', get_comment( $parent_id )->comment_approved );
+		$comment = get_comment( $parent_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+		$this->assertSame( '1', $comment->comment_approved );
 	}
 
 	/**

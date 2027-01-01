@@ -338,6 +338,7 @@ OPTIONS;
 				)
 			)
 		);
+		$this->assertInstanceOf( WP_Comment::class, $comment );
 
 		foreach ( array( 'list table', 'dashboard' ) as $context ) {
 			$output = $this->render_comment_row( $comment, $context );
@@ -372,6 +373,7 @@ OPTIONS;
 				)
 			)
 		);
+		$this->assertInstanceOf( WP_Comment::class, $comment );
 
 		foreach ( array( 'list table', 'dashboard' ) as $context ) {
 			$output = $this->render_comment_row( $comment, $context );

@@ -504,6 +504,7 @@ class Admin_Includes_Comment_EditComment_Test extends WP_UnitTestCase {
 		$this->assertSame( 1, $result );
 
 		$comment = get_comment( $comment_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
 		$this->assertSame( 'Edited', $comment->comment_content, 'The edit should be saved.' );
 		$this->assertSame( '0', $comment->comment_approved, 'The status should not change.' );
 	}
@@ -519,7 +520,10 @@ class Admin_Includes_Comment_EditComment_Test extends WP_UnitTestCase {
 		$result = $this->edit_comment_with( $comment_id, array( 'comment_status' => '0' ) );
 
 		$this->assertSame( 1, $result );
-		$this->assertSame( 'Edited', get_comment( $comment_id )->comment_content );
+
+		$comment = get_comment( $comment_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+		$this->assertSame( 'Edited', $comment->comment_content );
 	}
 
 	/**
@@ -533,7 +537,10 @@ class Admin_Includes_Comment_EditComment_Test extends WP_UnitTestCase {
 		$result = $this->edit_comment_with( $comment_id, array( 'comment_status' => '1' ) );
 
 		$this->assertSame( 1, $result );
-		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+
+		$comment = get_comment( $comment_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+		$this->assertSame( '1', $comment->comment_approved );
 	}
 
 	/**
@@ -552,6 +559,9 @@ class Admin_Includes_Comment_EditComment_Test extends WP_UnitTestCase {
 		$result = $this->edit_comment_with( $comment_id, array( 'comment_status' => '1' ) );
 
 		$this->assertSame( 1, $result );
-		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+
+		$comment = get_comment( $comment_id );
+		$this->assertInstanceOf( WP_Comment::class, $comment );
+		$this->assertSame( '1', $comment->comment_approved );
 	}
 }
