@@ -129,6 +129,27 @@ class Comment_RegisterCommentType_Test extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @ticket 66733
+	 *
+	 * @covers ::create_initial_comment_types
+	 */
+	public function test_built_in_ping_types_are_marked_as_pings(): void {
+		$this->assertTrue( $this->get_registered_comment_type( 'pingback' )->is_ping );
+		$this->assertTrue( $this->get_registered_comment_type( 'trackback' )->is_ping );
+	}
+
+	/**
+	 * @ticket 66733
+	 *
+	 * @covers ::create_initial_comment_types
+	 */
+	public function test_built_in_non_ping_types_are_not_marked_as_pings(): void {
+		$this->assertFalse( $this->get_registered_comment_type( 'comment' )->is_ping );
+		$this->assertFalse( $this->get_registered_comment_type( 'note' )->is_ping );
+		$this->assertFalse( $this->get_registered_comment_type( 'reaction' )->is_ping );
+	}
+
+	/**
 	 * @ticket 35214
 	 *
 	 * @covers ::create_initial_comment_types

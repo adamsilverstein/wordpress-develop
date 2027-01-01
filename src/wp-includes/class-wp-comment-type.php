@@ -23,6 +23,7 @@
  *     description?:        string,
  *     exclude_by_default?: bool,
  *     render_callback?:    callable|null,
+ *     is_ping?:            bool,
  *     _builtin?:           bool,
  *     ...
  * }
@@ -111,6 +112,19 @@ final class WP_Comment_Type {
 	 * @var callable|null
 	 */
 	public $render_callback = null;
+
+	/**
+	 * Whether the comment type is a ping (a notification from another site).
+	 *
+	 * Ping types are grouped under 'pings' by separate_comments() and WP_Comment_Query,
+	 * and rendered with the compact ping markup by Walker_Comment when `short_ping` is
+	 * set, unless the type has a `render_callback`. Validation, moderation, and
+	 * notifications still key on the 'pingback' and 'trackback' type names. Default false.
+	 *
+	 * @since 7.3.0
+	 * @var bool
+	 */
+	public $is_ping = false;
 
 	/**
 	 * Constructor.
@@ -210,6 +224,7 @@ final class WP_Comment_Type {
 			'description'        => '',
 			'exclude_by_default' => false,
 			'render_callback'    => null,
+			'is_ping'            => false,
 			'_builtin'           => false,
 		);
 
@@ -222,6 +237,7 @@ final class WP_Comment_Type {
 		$args['labels']             = is_array( $args['labels'] ) || is_object( $args['labels'] ) ? (object) (array) $args['labels'] : new stdClass();
 		$args['description']        = is_string( $args['description'] ) ? $args['description'] : '';
 		$args['exclude_by_default'] = (bool) $args['exclude_by_default'];
+		$args['is_ping']            = (bool) $args['is_ping'];
 
 		if ( array_key_exists( 'label', $args ) && ! is_string( $args['label'] ) ) {
 			unset( $args['label'] );
